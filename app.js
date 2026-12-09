@@ -12,6 +12,7 @@
   let plannerViewMode = 'week';
   const expandedLaundryDates = new Set();
   const expandedDailyDates = new Set();
+  const todayCollapsedGroups = new Set();
   let activeCategory = 'All';
   let choreFilters = { importance:'all', effort:'all', tag:'all', status:'all' };
   let choreSort = { key:'name', dir:'asc' };
@@ -1086,21 +1087,41 @@
     const open=todayOpenInstances();
     const completed=state.instances.filter(i=>i.completed&&!i.cancelled&&completionDateOf(i)===t);
     const missed=open.filter(i=>planDateOf(i)<t);
+    const extraOpen=open.filter(i=>!isDailyPlannerItem(i));
     const nudge=document.getElementById('recoveryNudge');
     if(nudge){
       nudge.classList.toggle('hidden',open.length===0);
       const title=nudge.querySelector('strong');
       const text=nudge.querySelector('span');
-      const piled=missed.length>=2||open.length>=5;
+      const piled=missed.length>=2||extraOpen.length>=5;
       if(title)title.textContent=piled?'Plans piled up?':'Need a lighter day?';
-      if(text)text.textContent=piled
+      if(text){text.classList.toggle('hidden',!piled);text.textContent=piled
         ?`${missed.length?`${missed.length} earlier plan${missed.length===1?' is':'s are'} still hanging around. `:''}Keep what matters, move the rest, or intentionally let a cycle go.`
-        :'Reset Today can help you keep today realistic before the list starts feeling heavy.';
+        :'Reset Today can help you keep today realistic before the list starts feeling heavy.';}
     }
     const heading=document.getElementById('todayPlanHeading');if(heading)heading.textContent=missed.length?'What still needs attention':'Household chores';
     const list=document.getElementById('todayTaskList'); list.innerHTML='';
-    open.sort((a,b)=>priorityScore(a)-priorityScore(b)).forEach(i=>list.appendChild(todayTaskCard(i)));
-    document.getElementById('todayCount').textContent=`${open.length} left`;
+    const sorted=open.slice().sort((a,b)=>priorityScore(a)-priorityScore(b));
+    const daily=sorted.filter(isDailyPlannerItem);
+    const dailyDone=completed.filter(isDailyPlannerItem);
+    if(daily.length||dailyDone.length){
+      list.appendChild(todayChecklistGroup('daily','☀ Daily Essentials',daily,dailyDone.length,t));
+    }
+    const extras=sorted.filter(i=>!isDailyPlannerItem(i));
+    if(extras.length){
+      const label=document.createElement('h3');label.className='today-checklist-label';label.textContent=daily.length||dailyDone.length?'Other chores':'Chores to do';list.appendChild(label);
+      // Keep individual one-off and less frequent tasks visible, but put multiple
+      // laundry loads in one expandable checklist, as in the week planner.
+      const laundry=extras.filter(isLaundryPlannerItem);
+      const laundryDone=completed.filter(x=>!isDailyPlannerItem(x)&&isLaundryPlannerItem(x)).length;
+      let laundryShown=false;
+      extras.forEach(i=>{
+        if(laundry.length+laundryDone>=2&&isLaundryPlannerItem(i)){
+          if(!laundryShown){list.appendChild(todayChecklistGroup('laundry','🧺 Laundry',laundry,laundryDone,t));laundryShown=true;}
+        }else list.appendChild(todayTaskCard(i));
+      });
+    }
+    document.getElementById('todayCount').textContent=daily.length?`${daily.length} daily · ${extras.length} other`:`${open.length} left`;
     document.getElementById('todayEmpty').classList.toggle('hidden',open.length!==0);
     const banner=document.getElementById('doneBanner'); banner.classList.toggle('hidden',open.length!==0);
     if(open.length===0){
@@ -1244,16 +1265,36 @@
     });
   }
 
-  function todayTaskCard(i) {
+  function todayChecklistGroup(key,title,items,done,dateIso){
+    const group=document.createElement('section');group.className='today-checklist-group'+(key==='daily'?' today-daily-group':'');
+    const toggle=document.createElement('button');toggle.type='button';toggle.className='today-checklist-toggle';
+    const groupKey=`${dateIso}:${key}`;
+    const expanded=items.length>0&&!todayCollapsedGroups.has(groupKey);
+    const body=document.createElement('div');body.className='today-checklist-body';body.id=`today-group-${key}`;body.hidden=!expanded;
+    const total=items.length+done;
+    toggle.innerHTML=`<span class="today-checklist-title"><strong>${esc(title)}</strong><small>${done}/${total} done</small></span><span class="today-checklist-indicator">${items.length?`<span>${items.length} left</span><span class="today-checklist-chevron" aria-hidden="true">⌄</span>`:'<span class="today-checklist-finished">✓ All done</span>'}</span>`;
+    toggle.setAttribute('aria-expanded',String(expanded));toggle.setAttribute('aria-controls',body.id);
+    if(!items.length){toggle.disabled=true;group.classList.add('all-done');}
+    items.forEach(i=>body.appendChild(todayTaskCard(i,true)));
+    toggle.addEventListener('click',()=>{
+      body.hidden=!body.hidden;toggle.setAttribute('aria-expanded',String(!body.hidden));
+      if(body.hidden)todayCollapsedGroups.add(groupKey);else todayCollapsedGroups.delete(groupKey);
+    });
+    group.append(toggle,body);return group;
+  }
+
+  function todayTaskCard(i,grouped=false) {
     const el=document.createElement('div'); el.className='task-card';
     const status=statusForInstance(i);
     const flexible=instanceRoutineWord(i,true)==='target';
     const statusBadge=status==='overdue'?`<span class="badge overdue">${flexible?'Past target':'Needs attention'}</span>`:status==='grace'?'<span class="badge grace">Grace window</span>':'';
     const dueNote=instanceTimingNote(i);
+    const timingIsRoutine=planDateOf(i)===toISO(today())&&i.originalDue===toISO(today())&&!statusBadge;
     el.innerHTML=`
       <button class="done-check" aria-label="Mark ${esc(i.name)} complete">✓</button>
-      <div><div class="task-name">${CATEGORY_EMOJI[i.category]||'•'} ${esc(i.name)}</div><div class="task-meta"><span>${esc(effortLabel(effortScoreForChore(choreById(i.choreId)||i)))} effort</span><span>•</span><span>${esc(dueNote)}</span>${statusBadge}</div></div>
-      <div class="task-actions"><span class="badge ${i.importance||'regular'}">${i.oneOff?'One-off':importanceLabel[i.importance]||'Regular'}</span><button class="more-btn" aria-label="Move or re-plan">•••</button></div>`;
+      <div><div class="task-name">${CATEGORY_EMOJI[i.category]||'•'} ${esc(i.name)}</div><div class="task-meta"><span>${esc(effortLabel(effortScoreForChore(choreById(i.choreId)||i)))} effort</span>${timingIsRoutine?'':`<span>•</span><span>${esc(dueNote)}</span>`}${statusBadge}</div></div>
+      <div class="task-actions"><span class="badge ${i.importance||'regular'}">${i.oneOff?'One-off':importanceLabel[i.importance]||'Regular'}</span><button class="more-btn" aria-label="Move or re-plan ${esc(i.name)}">•••</button></div>`;
+    if(grouped&&isDailyPlannerItem(i))el.classList.add('today-daily-item');
     el.querySelector('.done-check').addEventListener('click',()=>openComplete(i.id));
     el.querySelector('.more-btn').addEventListener('click',()=>openMove(i.id));
     return el;

@@ -934,3 +934,45 @@ select:disabled { opacity: .62; cursor: not-allowed; }
 .daily-card-actions button { min-width: 30px; min-height: 30px; border: 1px solid var(--line); border-radius: 7px; background: rgba(255,255,255,.65); color: var(--ink); font-weight: 800; cursor: pointer; }
 .calendar-task.daily-group-compact { background: #eef2e9; border: 1px solid #cbd7c4; color: var(--ink); }
 .calendar-task.daily-group-compact .calendar-task-name { font-weight: 800; }
+
+/* v1.38 — compact, actionable Today checklist; scoped to Today only. */
+#view-today .today-head { margin-bottom: 20px; }
+#view-today .primary-panel { min-height: 0; padding: 20px; }
+#view-today .primary-panel .panel-head { margin-bottom: 12px; align-items: center; }
+#view-today .primary-panel .count-pill { white-space: nowrap; }
+#view-today .recovery-nudge { padding: 5px 10px; gap: 8px; margin-bottom: 12px; }
+#view-today .recovery-nudge .secondary-btn { padding: 7px 10px; min-height: 38px; font-size: 12px; white-space: nowrap; }
+#view-today .task-list { gap: 7px; }
+.today-checklist-group { border: 1px solid var(--line); border-radius: 13px; overflow: hidden; background: #fffefa; }
+.today-daily-group { border-color: #cbd7c4; }
+.today-checklist-toggle { width: 100%; border: 0; background: #f2eee7; padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; cursor: pointer; min-height: 44px; }
+.today-daily-group .today-checklist-toggle { background: #eef2e9; }
+.today-checklist-toggle:disabled { cursor: default; }
+.today-checklist-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.today-checklist-title strong { font-size: 14px; }
+.today-checklist-title small, .today-checklist-indicator { color: var(--muted); font-size: 11px; font-weight: 650; }
+.today-checklist-indicator { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; }
+.today-checklist-chevron { font-size: 17px; transition: transform .15s; }
+.today-checklist-toggle[aria-expanded="true"] .today-checklist-chevron { transform: rotate(180deg); }
+.today-checklist-finished { color: var(--accent-strong); }
+.today-checklist-body[hidden] { display: none !important; }
+.today-checklist-label { font-size: 12px; margin: 6px 2px 0; color: var(--muted); font-weight: 750; }
+#todayTaskList .task-card { padding: 3px 9px; gap: 9px; border-radius: 11px; min-height: 49px; }
+#todayTaskList .today-checklist-body .task-card { border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+#todayTaskList .task-card:hover { transform: none; }
+#todayTaskList .task-name { font-size: 14px; overflow-wrap: anywhere; }
+#todayTaskList .task-meta { margin-top: 2px; gap: 4px; font-size: 10px; }
+#todayTaskList .done-check { width: 34px; height: 34px; border-radius: 9px; color: transparent; }
+#todayTaskList .done-check:hover, #todayTaskList .done-check:focus-visible { color: var(--accent); }
+#todayTaskList .more-btn { width: 36px; height: 38px; }
+#todayTaskList .today-daily-item .task-actions .badge.essential { display: none; }
+@media (max-width: 760px) {
+  #view-today .primary-panel { padding: 13px; }
+  #view-today .primary-panel .panel-head { gap: 6px; flex-wrap: wrap; }
+  #view-today .primary-panel .panel-head h2 { font-size: 19px; }
+  #view-today .recovery-nudge { flex-direction: row; align-items: center; }
+  .today-checklist-toggle { padding: 8px 9px; }
+  #todayTaskList .task-card { padding: 2px 5px; gap: 5px; min-height: 48px; }
+  #todayTaskList .done-check { width: 40px; height: 40px; }
+  #todayTaskList .more-btn { width: 40px; height: 44px; }
+}

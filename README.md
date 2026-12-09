@@ -2,6 +2,12 @@
 
 A desktop + iPhone-friendly PWA for recurring household chores. The main goal is not to maximize productivity; it is to make the stopping point obvious.
 
+## v1.38
+- Today shows compact checklists rather than large cards. Daily Essentials are grouped with live completion progress, expanded by default for easy checking; collapse them any time.
+- Other chores remain separate, with multiple laundry items grouped into an expandable checklist. Individual completion and replan actions remain available.
+- Shortened the Reset Today strip and stopped routine daily items alone from triggering a piled-up warning. Timing is shown when different from the usual today target.
+- No data schema, recurrence, history or sync changes. PWA cache bumped to `household-v1-38`.
+
 ## v1.37
 - Daily recurring chores automatically appear in a collapsed Daily Essentials group in Week view; expand to see individual cards, completion and action buttons, or drag/replan.
 - Two-week and month views show one compact daily row; selecting it opens the relevant week with that group expanded.
