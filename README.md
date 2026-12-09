@@ -2,6 +2,14 @@
 
 A desktop + iPhone-friendly PWA for recurring household chores. The main goal is not to maximize productivity; it is to make the stopping point obvious.
 
+## v1.37
+- Daily recurring chores automatically appear in a collapsed Daily Essentials group in Week view; expand to see individual cards, completion and action buttons, or drag/replan.
+- Two-week and month views show one compact daily row; selecting it opens the relevant week with that group expanded.
+- Daily upkeep is treated as the baseline for workload labels; additional work determines Light, Normal or Busy. Laundry grouping remains unchanged.
+- Forecast cards use dashed outlines instead of repeating “Forecast” and the date already shown in the calendar column.
+- Data schema and sync are unchanged; existing history is preserved. For weekly towels, import the revised new-home backup only if no newer progress exists, or edit the current Wash Towels recurrence to every 1 week.
+- PWA cache bumped to `household-v1-37`.
+
 ## v1.36
 - Extra Energy `Bring back today` is now tentative catch-up: it does not move completion-based future forecasts just because you intend to catch up.
 - A tentative catch-up only re-anchors future recurrence after a real completion is logged.

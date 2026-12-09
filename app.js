@@ -11,6 +11,7 @@
   let plannerWeekStart = startOfWeek(new Date());
   let plannerViewMode = 'week';
   const expandedLaundryDates = new Set();
+  const expandedDailyDates = new Set();
   let activeCategory = 'All';
   let choreFilters = { importance:'all', effort:'all', tag:'all', status:'all' };
   let choreSort = { key:'name', dir:'asc' };
@@ -1407,27 +1408,96 @@
     return item?.category==='Laundry';
   }
 
+  function isDailyPlannerItem(item){
+    const chore=item?.choreId?choreById(item.choreId):null;
+    return Boolean(chore&&!item.oneOff&&(chore.recurrenceType||'interval')==='interval'&&chore.recurrenceUnit==='days'&&Number(chore.recurrenceValue)===1);
+  }
+
   function plannerDisplayItems(actual,previews){
     const combined=[...(actual||[]),...(previews||[])];
-    const laundry=combined.filter(isLaundryPlannerItem);
-    if(laundry.length<2)return combined;
-    const firstLaundryIndex=combined.findIndex(isLaundryPlannerItem);
-    const display=combined.filter(item=>!isLaundryPlannerItem(item));
-    display.splice(Math.min(firstLaundryIndex,display.length),0,{laundryGroup:true,items:laundry});
-    return display;
+    const daily=combined.filter(isDailyPlannerItem);
+    const others=combined.filter(item=>!isDailyPlannerItem(item));
+    const laundry=others.filter(isLaundryPlannerItem);
+    if(laundry.length>=2){
+      const firstLaundryIndex=others.findIndex(isLaundryPlannerItem);
+      const display=others.filter(item=>!isLaundryPlannerItem(item));
+      display.splice(Math.min(firstLaundryIndex,display.length),0,{laundryGroup:true,items:laundry});
+      return daily.length?[{dailyGroup:true,items:daily},...display]:display;
+    }
+    return daily.length?[{dailyGroup:true,items:daily},...others]:others;
   }
 
   function plannerLoadInfo(actual,previews){
     const openActual=(actual||[]).filter(i=>!i.completed&&!i.skipped&&!i.cancelled&&!i.historicalSeed);
     const open=[...openActual,...(previews||[])];
-    const laundry=open.filter(isLaundryPlannerItem);
-    const nonLaundry=open.filter(item=>!isLaundryPlannerItem(item));
+    // A daily routine is baseline upkeep, not extra work. Extra copies of the
+    // same routine on one date still count toward the additional workload.
+    const seenDaily=new Set();let dailyCount=0;
+    const extras=open.filter(item=>{
+      if(!isDailyPlannerItem(item)||seenDaily.has(item.choreId))return true;
+      seenDaily.add(item.choreId);dailyCount++;return false;
+    });
+    const laundry=extras.filter(isLaundryPlannerItem);
+    const nonLaundry=extras.filter(item=>!isLaundryPlannerItem(item));
     const nonLaundryEffort=nonLaundry.reduce((sum,item)=>sum+effortScoreForChore(choreById(item.choreId)||item),0);
-    // Laundry is machine-limited work: several loads can occupy a day without
-    // competing for attention like the same number of hands-on chores. Treat a
-    // same-day laundry cluster as one small visual lane for the day-load label.
     const laundryEffort=laundry.length>=2?1:laundry.reduce((sum,item)=>sum+effortScoreForChore(choreById(item.choreId)||item),0);
-    return {effort:nonLaundryEffort+laundryEffort,nonLaundryEffort,nonLaundryCount:nonLaundry.length,laundryCount:laundry.length};
+    return {effort:nonLaundryEffort+laundryEffort,nonLaundryEffort,nonLaundryCount:nonLaundry.length,laundryCount:laundry.length,dailyCount};
+  }
+
+  function dailyGroupSummary(items){
+    const done=items.filter(i=>!i.preview&&(i.completed||i.historicalSeed)).length;
+    const skipped=items.filter(i=>!i.preview&&i.skipped).length;
+    if(items.every(i=>i.preview))return `${items.length} routines · forecast`;
+    return `${done}/${items.length} done${skipped?` · ${skipped} skipped`:''}`;
+  }
+
+  function weekDailyGroup(items,dateIso){
+    const group=document.createElement('section');
+    group.className='planner-laundry-group planner-daily-group';
+    const expanded=expandedDailyDates.has(dateIso);
+    const toggle=document.createElement('button');
+    toggle.type='button';toggle.className='planner-laundry-toggle';
+    toggle.setAttribute('aria-expanded',String(expanded));
+    toggle.setAttribute('aria-controls',`daily-items-${dateIso}`);
+    toggle.innerHTML=`<span><strong>☀ Daily Essentials</strong><small>${esc(dailyGroupSummary(items))}</small></span><span class="planner-laundry-chevron" aria-hidden="true">⌄</span>`;
+    const body=document.createElement('div');body.className='planner-laundry-items';body.id=`daily-items-${dateIso}`;body.hidden=!expanded;
+    items.forEach(item=>{
+      const card=item.preview?plannerForecastCard(item):plannerCard(item);
+      // Keep the original card (including drag and history actions) and add
+      // explicit tap/keyboard controls so mobile users need not long-press.
+      if(!item.historicalSeed){
+        const actions=document.createElement('div');actions.className='daily-card-actions';
+        if(!item.preview&&!item.completed&&!item.skipped){
+          const done=document.createElement('button');done.type='button';done.textContent='✓';
+          done.setAttribute('aria-label',`Mark ${item.name} done`);done.addEventListener('click',e=>{e.stopPropagation();openComplete(item.id);});actions.appendChild(done);
+        }
+        const more=document.createElement('button');more.type='button';more.textContent='⋯';
+        more.setAttribute('aria-label',`${item.name} actions`);
+        more.addEventListener('click',e=>{e.stopPropagation();if(item.preview)openForecastMove(item.choreId,item.dueDate);else openPlannerQuickMenu(item.id,more);});
+        actions.appendChild(more);card.appendChild(actions);
+        actions.addEventListener('pointerdown',e=>e.stopPropagation());
+        actions.addEventListener('dblclick',e=>e.stopPropagation());
+      }
+      body.appendChild(card);
+    });
+    group.classList.toggle('expanded',expanded);
+    toggle.addEventListener('click',()=>{
+      const nowExpanded=body.hidden;body.hidden=!nowExpanded;
+      toggle.setAttribute('aria-expanded',String(nowExpanded));
+      group.classList.toggle('expanded',nowExpanded);
+      if(nowExpanded)expandedDailyDates.add(dateIso);else expandedDailyDates.delete(dateIso);
+    });
+    group.append(toggle,body);return group;
+  }
+
+  function compactDailyGroup(items,cellDate){
+    const btn=document.createElement('button');btn.type='button';btn.className='calendar-task daily-group-compact';
+    const done=items.filter(i=>!i.preview&&(i.completed||i.historicalSeed)).length;
+    btn.innerHTML=`<span class="calendar-task-name">☀ Daily ${items.every(i=>i.preview)?items.length:`${done}/${items.length}`}</span>`;
+    btn.title=`Daily Essentials • ${dailyGroupSummary(items)} • open week to view individually`;
+    btn.setAttribute('aria-label',btn.title);
+    btn.addEventListener('click',e=>{e.stopPropagation();expandedDailyDates.add(toISO(cellDate));openPlannerWeekForDate(cellDate);});
+    return btn;
   }
 
   function laundryGroupSummary(items){
@@ -1519,7 +1589,7 @@
       cell.innerHTML=`<button type="button" class="calendar-date-btn" aria-label="Open week of ${formatLong(iso)}"><span>${cellDate.getDate()}</span>${plannerViewMode==='fortnight'?`<small>${cellDate.toLocaleDateString(undefined,{month:'short'})}</small>`:''}</button><div class="calendar-items"></div>`;
       const wrap=cell.querySelector('.calendar-items');
       const limit=plannerViewMode==='month'?4:6;
-      items.slice(0,limit).forEach(item=>wrap.appendChild(item.laundryGroup?compactLaundryGroup(item.items,cellDate):compactPlannerItem(item)));
+      items.slice(0,limit).forEach(item=>wrap.appendChild(item.dailyGroup?compactDailyGroup(item.items,cellDate):item.laundryGroup?compactLaundryGroup(item.items,cellDate):compactPlannerItem(item)));
       if(items.length>limit){
         const more=document.createElement('button');more.type='button';more.className='calendar-more';more.textContent=`+${items.length-limit} more`;more.addEventListener('click',e=>{e.stopPropagation();openPlannerWeekForDate(cellDate);});wrap.appendChild(more);
       }
@@ -1545,7 +1615,7 @@
     if(plannerViewMode==='week'){
       title.textContent='Weekly Planner';eyebrow.textContent='WEEKLY PLAN';subtitle.textContent='Routine dates are targets unless they are truly fixed. Planned is your intention; completed is what actually happened.';
       label.textContent=`${formatShort(ws)} – ${formatShort(endOfWeek(ws))}`;
-      note.innerHTML='<strong>Monday–Sunday week:</strong> Saturday and Sunday stay side by side for easy weekend replanning. Outlined chores are forecasts; solid chores are your current plan. Right-click a card on desktop, or press and hold on mobile, for its actions. 📌 pinned dates stay put.';
+      note.innerHTML='<strong>Monday–Sunday week:</strong> Saturday and Sunday stay side by side for easy weekend replanning. Daily Essentials are grouped and day workload labels reflect extra chores, not the daily baseline. Outlined chores are forecasts; solid chores are your current plan. Right-click a card on desktop, or press and hold on mobile, for its actions. 📌 pinned dates stay put.';
       const board=document.getElementById('weekBoard'); board.className='week-board';board.innerHTML='';
       const forecast=plannerForecastMap(toISO(ws),toISO(endOfWeek(ws)));
       for(let d=0;d<7;d++){
@@ -1555,10 +1625,10 @@
         const col=document.createElement('section'); col.className='day-column'+(sameDate(date,today())?' today':''); col.dataset.date=iso;
         const loadInfo=plannerLoadInfo(actual,previews);
         const load=loadInfo.effort;
-        const loadText=loadInfo.laundryCount>=2&&loadInfo.nonLaundryEffort<=2?'Laundry day':load<=2?'Light':load<=5?'Normal':'Busy';
-        col.innerHTML=`<div class="day-head"><div><div class="day-name">${date.toLocaleDateString(undefined,{weekday:'short'})}</div><div class="day-date">${date.getDate()}</div></div><div class="load-label">${load?loadText:'Clear'}</div></div><div class="day-tasks"></div>`;
+        const loadText=loadInfo.laundryCount>=2&&loadInfo.nonLaundryEffort<=2?'Laundry day':!load?(loadInfo.dailyCount?'Daily only':'Clear'):load<=2?'Light':load<=5?'Normal':'Busy';
+        col.innerHTML=`<div class="day-head"><div><div class="day-name">${date.toLocaleDateString(undefined,{weekday:'short'})}</div><div class="day-date">${date.getDate()}</div></div><div class="load-label">${loadText}</div></div><div class="day-tasks"></div>`;
         const wrap=col.querySelector('.day-tasks');
-        plannerDisplayItems(actual,previews).forEach(item=>wrap.appendChild(item.laundryGroup?weekLaundryGroup(item.items,iso):(item.preview?plannerForecastCard(item):plannerCard(item))));
+        plannerDisplayItems(actual,previews).forEach(item=>wrap.appendChild(item.dailyGroup?weekDailyGroup(item.items,iso):item.laundryGroup?weekLaundryGroup(item.items,iso):(item.preview?plannerForecastCard(item):plannerCard(item))));
         col.addEventListener('dragover',e=>{e.preventDefault();col.classList.add('drag-over');});
         col.addEventListener('dragleave',()=>col.classList.remove('drag-over'));
         col.addEventListener('drop',e=>{
@@ -1681,7 +1751,7 @@
     el.draggable=true;
     el.dataset.choreId=item.choreId;
     el.dataset.dueDate=item.dueDate;
-    el.innerHTML=`<div class="planner-card-title">${CATEGORY_EMOJI[item.category]||'•'} ${esc(item.name)}</div><div class="planner-card-meta"><span class="forecast-label">Forecast • ${esc(effortText)} effort</span></div><div class="forecast-due">${routineDateWord(chore,true)} ${formatShort(item.dueDate)}</div>`;
+    el.innerHTML=`<div class="planner-card-title">${CATEGORY_EMOJI[item.category]||'•'} ${esc(item.name)}</div><div class="planner-card-meta"><span class="forecast-label">${esc(effortText)} effort</span></div>`;
     el.title=chore?`${item.name} • ${effortText} effort • ${recurrenceText(chore)} • right-click or hold to plan`:`${item.name} • forecast • right-click or hold to plan`;
     el.addEventListener('dragstart',e=>e.dataTransfer.setData('text/plain',forecastMoveKey(item.choreId,item.dueDate)));
     el.addEventListener('contextmenu',e=>{e.preventDefault();openForecastMove(item.choreId,item.dueDate);});

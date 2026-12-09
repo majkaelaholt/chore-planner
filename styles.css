@@ -923,3 +923,14 @@ select:disabled { opacity: .62; cursor: not-allowed; }
 
 /* v1.35 — author styles must not override the laundry group's collapsed state. */
 .planner-laundry-items[hidden] { display: none !important; }
+
+/* v1.37 — Daily Essentials are a neutral baseline, separate from extra work. */
+.planner-daily-group { background: #eef2e9; border-color: #cbd7c4; }
+.planner-daily-group .planner-laundry-toggle { padding: 9px; gap: 5px; }
+.planner-daily-group .planner-laundry-toggle strong { line-height: 1.25; }
+.planner-daily-group .planner-laundry-items { padding: 0 5px 5px; gap: 5px; }
+.planner-daily-group .planner-card { padding: 7px; }
+.daily-card-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 5px; }
+.daily-card-actions button { min-width: 30px; min-height: 30px; border: 1px solid var(--line); border-radius: 7px; background: rgba(255,255,255,.65); color: var(--ink); font-weight: 800; cursor: pointer; }
+.calendar-task.daily-group-compact { background: #eef2e9; border: 1px solid #cbd7c4; color: var(--ink); }
+.calendar-task.daily-group-compact .calendar-task-name { font-weight: 800; }
