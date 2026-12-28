@@ -371,6 +371,7 @@
     const pending=hasCloudConfig()&&hasPendingLocalChanges();
     let mobileText='Saved locally';
     if(!hasCloudConfig())mobileText='Cloud sync not set up';
+    else if(state.settings.autoSync===false)mobileText=last?'Manual sync · '+formatSyncClock(last):'Automatic sync off';
     else if(kind==='conflict'||kind==='error')mobileText='Sync needs attention';
     else if(kind==='syncing'||pending)mobileText='Saving…';
     else if(last)mobileText=`Synced • ${formatSyncClock(last)}`;
@@ -643,33 +644,8 @@
     return routineDateWord(choreById(i?.choreId),lower);
   }
 
-  function ensureDueForecastsPlanned() {
-    const t=toISO(today());
-    let changed=false;
-    state.chores.filter(c=>c.active!==false).forEach(chore=>{
-      const due=nextDue(chore);
-      if(!due||due>t)return;
-      // A forecast becomes a real plan when its due day arrives. Keep the plan
-      // on the actual due date even if the app is opened later; Today can surface
-      // missed plans without rewriting their intended date.
-      const represented=state.instances.some(i=>
-        i.choreId===chore.id&&!i.completed&&!i.skipped&&!i.cancelled&&(i.originalDue||planDateOf(i))===due
-      );
-      if(represented)return;
-      state.instances.push({
-        id:uid('inst'),choreId:chore.id,name:chore.name,category:chore.category,importance:chore.importance,
-        originalDue:due,scheduledDate:due,plannedDate:due,assignedTo:chooseAssignee(chore,startOfWeek(parseISO(due))),
-        completed:false,completedAt:null,oneOff:false,snoozed:false,plannedFromForecast:true,manualPlan:false,pinned:false,
-        autoPromotedOnDue:true,createdAt:new Date().toISOString()
-      });
-      changed=true;
-    });
-    if(changed)saveState('');
-  }
-
-  function syncPlannerForToday() {
-    ensureDueForecastsPlanned();
-  }
+  function ensureDueForecastsPlanned() { /* Tracking is log-only. */ }
+  function syncPlannerForToday() { /* Retired. */ }
 
   function statusForInstance(i) {
     const t=toISO(today());
@@ -1048,9 +1024,214 @@
     saveState(existing.pinned?'Forecast pinned to plan':date===dueDate?'Forecast added to plan':'Forecast moved into plan');renderAll();
   }
 
+  // v2.0 home upkeep: dates are derived from actual logs, not from planned
+  // occurrences or skipped cycles. Old planner data stays untouched in backups.
+  let inventoryMode='tracked',historyDays=7,cleanSession=null;
+  const byId=id=>document.getElementById(id);
+  function upkeepOptional(c){
+    return c.upkeepTracking==='optional'||(c.upkeepTracking!=='tracked'&&(c.recurrenceType||'interval')==='interval'&&c.recurrenceUnit==='days'&&Number(c.recurrenceValue)===1);
+  }
+  function upkeepValidDate(v){return typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&toISO(parseISO(v))===v;}
+  function upkeepHistoryDate(h){return h.completedDate||(h.completedAt?localDateFromTimestamp(h.completedAt):null);}
+  function upkeepCompletionRows(){
+    return state.history.filter(h=>h.action!=='skipped'&&h.completedAt&&upkeepValidDate(upkeepHistoryDate(h))).sort((a,b)=>upkeepHistoryDate(b).localeCompare(upkeepHistoryDate(a))||b.completedAt.localeCompare(a.completedAt));
+  }
+  function upkeepLatest(c){
+    const dates=[c.lastCompleted,...state.instances.filter(i=>i.choreId===c.id&&i.completed&&!i.cancelled).map(completionDateOf),...state.history.filter(h=>h.choreId===c.id&&h.action!=='skipped'&&h.completedAt).map(upkeepHistoryDate)];
+    return maxISO(...dates.filter(upkeepValidDate));
+  }
+  function upkeepAddInterval(iso,c){
+    const d=parseISO(iso),n=Math.max(1,Number(c.recurrenceValue)||1);
+    if(c.recurrenceUnit==='months'){
+      const first=new Date(d.getFullYear(),d.getMonth()+n,1);
+      return toISO(new Date(first.getFullYear(),first.getMonth(),Math.min(d.getDate(),new Date(first.getFullYear(),first.getMonth()+1,0).getDate())));
+    }
+    return toISO(addRecurrence(d,c));
+  }
+  function upkeepTarget(c,last=c.lastCompleted){
+    const start=c.startDate||c.anchorDate||toISO(today()),type=c.recurrenceType||'interval';
+    let target;
+    if(type!=='interval'){
+      const from=last?maxISO(start,toISO(addDays(parseISO(last),1))):start;
+      target=toISO(firstCalendarOccurrenceOnOrAfter(c,parseISO(from)));
+    }else if(effectiveScheduleBehavior(c)==='fixed'){
+      target=start;
+      for(let guard=0;last&&target<=last&&guard<40000;guard++)target=upkeepAddInterval(target,c);
+    }else target=last?maxISO(start,upkeepAddInterval(last,c)):start;
+    if(upkeepValidDate(c.nextDueOverride)&&(!last||c.nextDueOverride>last)&&c.nextDueOverride>=start)target=c.nextDueOverride;
+    return target;
+  }
+  function upkeepDateLabel(iso){
+    if(!upkeepValidDate(iso))return 'Not logged';
+    const n=daysBetween(iso,toISO(today()));
+    const year=parseISO(iso).getFullYear()===today().getFullYear()?{}:{year:'numeric'};
+    const date=parseISO(iso).toLocaleDateString(undefined,{month:'short',day:'numeric',...year});
+    return n===0?'Today':n===1?'Yesterday':n>1?date+' · '+n+' days ago':date;
+  }
+  function upkeepTargetLabel(iso){return parseISO(iso).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',...(parseISO(iso).getFullYear()!==today().getFullYear()?{year:'numeric'}:{})});}
+  function upkeepInfo(c){
+    const last=upkeepLatest(c)||null,t=toISO(today()),target=upkeepTarget(c,last),delta=daysBetween(t,target),grace=Math.max(0,getGrace(c)||0);
+    const soon=Math.max(1,Math.min(5,Math.ceil(recurrenceDays(c)*0.2)));
+    const optional=upkeepOptional(c);
+    let status=delta>soon?'current':delta>0?'soon':delta>=-grace?'around':'ready';
+    let label={current:'Within rhythm',soon:'Coming up',around:'Around now',ready:'Ready to consider'}[status];
+    let displayTarget=target;
+    // Keep true weekday routines on their actual weekday even if a past
+    // occurrence was not logged; do not tell someone to do Sunday trash Monday.
+    if(c.recurrenceType==='weekly'&&delta<0){
+      displayTarget=toISO(firstCalendarOccurrenceOnOrAfter(c,today()));
+      status=displayTarget===t?'around':'calendar';label=displayTarget===t?'Around now':'Next calendar day';
+    }
+    if(!last&&status==='current'){status='unknown';label='Not logged yet';}
+    if(!last&&(status==='ready'||status==='around'))label='Check when convenient';
+    if(optional){status='habit';label='Optional to log';}
+    if(c.active===false){status='paused';label='Paused';}
+    return {c,last,target:displayTarget,delta:daysBetween(t,displayTarget),status,label,optional};
+  }
+  function upkeepInfos(){return state.chores.map(upkeepInfo);}
+  function upkeepConsider(x){return x.last!==toISO(today())&&['ready','around','soon'].includes(x.status)&&(x.c.recurrenceType!=='weekly'||x.delta===0);}
+  function upkeepCompare(a,b){
+    const ranks={ready:0,around:1,soon:2,calendar:3,current:4,unknown:5,habit:6,paused:7};
+    const imp={essential:0,regular:1,low:2};
+    return ranks[a.status]-ranks[b.status]||(imp[a.c.importance]??1)-(imp[b.c.importance]??1)||a.delta-b.delta||a.c.name.localeCompare(b.c.name);
+  }
+  function upkeepFreq(c){
+    if((c.recurrenceType||'interval')==='interval'&&c.recurrenceUnit==='days'&&Number(c.recurrenceValue)===1)return 'Daily habit';
+    return ((c.recurrenceType||'interval')==='interval'?'About every '+c.recurrenceValue+' '+(Number(c.recurrenceValue)===1?c.recurrenceUnit.replace(/s$/,''):c.recurrenceUnit):recurrenceText(c));
+  }
+  function upkeepMinutes(c){return {quick:5,medium:15,bigger:30}[effectiveEffortKey(c)]||15;}
+  function upkeepCard(info,{compact=false,minutes=false,done=false,edit=false}={}){
+    const {c,last,target,status,label}=info;
+    const el=document.createElement('article');el.className='upkeep-row'+(compact?' upkeep-compact':'')+(done?' upkeep-done':'');
+    const targetText=status==='habit'?'As part of everyday care':status==='paused'?'Paused until reactivated':(c.recurrenceType==='weekly'?'Calendar: ':'Around ')+upkeepTargetLabel(target);
+    el.innerHTML=`<div class="upkeep-row-main"><div class="upkeep-name">${CATEGORY_EMOJI[c.category]||'•'} ${esc(c.name)}</div><div class="upkeep-row-meta">${esc(upkeepFreq(c))} · ${esc(c.category)} · ${esc(effortLabel(effortScoreForChore(c)))}${minutes?' · ~'+upkeepMinutes(c)+' min':''}</div>${!compact&&c.areas?`<div class="upkeep-row-notes">${esc(c.areas)}</div>`:''}</div><div class="upkeep-row-last"><span>Last logged</span><strong>${esc(upkeepDateLabel(last))}</strong></div><div class="upkeep-row-target"><span class="upkeep-status status-${status}">${esc(label)}</span><small>${esc(targetText)}</small></div><div class="upkeep-row-actions">${done?'<span class="upkeep-logged">✓ Logged</span>':c.active===false?'':'<button type="button" class="secondary-btn upkeep-log">✓ Log done</button>'}${edit?'<button type="button" class="text-btn upkeep-edit">Edit</button>':''}</div>`;
+    el.querySelector('.upkeep-log')?.addEventListener('click',()=>openUpkeepLog(c.id));
+    el.querySelector('.upkeep-edit')?.addEventListener('click',()=>openChore(c.id));
+    return el;
+  }
+  function recentUpkeep(days=0){const t=toISO(today()),from=days?toISO(addDays(today(),1-days)):null;return upkeepCompletionRows().filter(h=>upkeepHistoryDate(h)<=t&&(!from||upkeepHistoryDate(h)>=from));}
+  function renderUpkeepHome(){
+    const recent=recentUpkeep(7),infos=upkeepInfos().filter(x=>x.c.active!==false&&!x.optional);
+    byId('homeDate').textContent=formatLong(today()).toUpperCase();
+    byId('homeDoneCount').textContent=recent.length;
+    byId('homeCurrentCount').textContent=infos.filter(x=>x.last&&['current','soon','around'].includes(x.status)).length;
+    byId('homeHeadline').textContent=recent.length?'Look at what you’ve already done.':'Your home is not a checklist.';
+    byId('homeMessage').textContent=recent.length?'Every bit of upkeep counts. Choose something else only if you want to.':'No recent logs simply means there’s no recent record. You don’t need to catch up on the app.';
+    const list=byId('homeRecent');list.innerHTML='';
+    recent.slice(0,5).forEach(h=>{const row=document.createElement('div');row.className='upkeep-recent-row';row.innerHTML=`<span class="upkeep-checkmark">✓</span><strong>${esc(h.name)}</strong><span>${esc(upkeepDateLabel(upkeepHistoryDate(h)))}</span>`;list.append(row);});
+    if(!recent.length)list.innerHTML='<p class="upkeep-empty">Nothing logged in the last 7 days. That’s okay.</p>';
+    const ideas=byId('homeIdeas');ideas.innerHTML='';
+    infos.filter(upkeepConsider).sort(upkeepCompare).slice(0,3).forEach(x=>ideas.append(upkeepCard(x,{compact:true})));
+    if(!ideas.children.length)ideas.innerHTML='<p class="upkeep-empty">No routine suggestions right now. Enjoy your time, or browse the chore list if you want.</p>';
+  }
+  function renderUpkeepInventory(){
+    const q=byId('upkeepSearch').value.trim().toLowerCase(),cat=byId('upkeepCategory').value,eff=byId('upkeepEffort').value,sort=byId('upkeepSort').value;
+    let infos=upkeepInfos().filter(x=>{
+      if(inventoryMode==='inactive'?x.c.active!==false:x.c.active===false)return false;
+      if(inventoryMode==='habits'&&!x.optional)return false;
+      if(['tracked','ready'].includes(inventoryMode)&&x.optional)return false;
+      if(inventoryMode==='ready'&&!upkeepConsider(x))return false;
+      return (cat==='all'||x.c.category===cat)&&(eff==='all'||effectiveEffortKey(x.c)===eff)&&(!q||[x.c.name,x.c.category,x.c.areas,...(x.c.tags||[])].join(' ').toLowerCase().includes(q));
+    });
+    if(sort==='name')infos.sort((a,b)=>a.c.name.localeCompare(b.c.name));
+    else if(sort==='oldest'||sort==='newest')infos.sort((a,b)=>sort==='oldest'?(a.last||'').localeCompare(b.last||''):(b.last||'').localeCompare(a.last||''));
+    else infos.sort(upkeepCompare);
+    const note={tracked:'Suggested dates, not deadlines.',ready:'Things you might want to consider next — not a list you owe.',habits:'Continue everyday care as needed; logging it is optional.',inactive:'Paused routines stay here until you activate them.'}[inventoryMode];
+    byId('inventoryNote').textContent=infos.length+' '+(infos.length===1?'chore':'chores')+' · '+note;
+    const list=byId('inventoryList');list.innerHTML='';infos.forEach(x=>list.append(upkeepCard(x,{edit:true})));
+    if(!infos.length)list.innerHTML='<p class="upkeep-empty">No matching chores.</p>';
+    const oneoffs=state.instances.filter(i=>i.oneOff&&!isTerminalInstance(i));
+    const pending=byId('pendingOneOffs');pending.classList.toggle('hidden',inventoryMode!=='tracked'||!oneoffs.length);pending.innerHTML='';
+    if(inventoryMode==='tracked'&&oneoffs.length){const h=document.createElement('h3');h.textContent='One-time items kept from your previous planner';pending.append(h);oneoffs.forEach(i=>{const row=document.createElement('div');row.className='upkeep-recent-row';row.innerHTML=`<strong>${esc(i.name)}</strong><button type="button" class="secondary-btn">✓ Log done</button>`;row.querySelector('button').onclick=()=>openUpkeepLog(null,i.id);pending.append(row);});}
+  }
+  function chooseUpkeepIdeas(energy,time,includeHabits=false){
+    let remaining=time;const result=[];
+    const pool=upkeepInfos().filter(x=>x.c.active!==false&&(upkeepConsider(x)||(includeHabits&&x.optional&&x.last!==toISO(today())))&&effortScoreForChore(x.c)<=energy).sort(upkeepCompare);
+    for(const x of pool){const mins=upkeepMinutes(x.c);if(mins<=remaining){result.push(x.c.id);remaining-=mins;}}
+    return result;
+  }
+  function startUpkeepSession(){
+    const ids=chooseUpkeepIdeas(Number(byId('cleanEnergy').value),Number(byId('cleanTime').value),byId('cleanHabits').checked);
+    cleanSession={ids,knownHistoryIds:new Set(state.history.map(h=>h.id))};renderUpkeepClean();
+  }
+  function renderUpkeepClean(){
+    const list=byId('cleanIdeas');list.innerHTML='';
+    if(!cleanSession){list.innerHTML='<p class="upkeep-empty">Choose your energy and time to see a few ideas.</p>';return;}
+    const newlyLogged=new Set(upkeepCompletionRows().filter(h=>!cleanSession.knownHistoryIds.has(h.id)).map(h=>h.choreId));
+    const infos=cleanSession.ids.map(id=>choreById(id)).filter(c=>c&&c.active!==false).map(upkeepInfo);
+    infos.forEach(x=>list.append(upkeepCard(x,{compact:true,minutes:true,done:newlyLogged.has(x.c.id)})));
+    if(!infos.length)list.innerHTML='<p class="upkeep-empty">Nothing suitable in this window. No need to invent more work.</p>';
+  }
+  function openUpkeepLog(choreId,oneOffId=null){
+    const c=choreById(choreId),i=instanceById(oneOffId);
+    if(!c&&!i)return;
+    const f=byId('completeForm');f.dataset.mode='upkeep';f.dataset.choreId=choreId||'';f.dataset.oneOffId=oneOffId||'';
+    byId('completeInstanceId').value='';byId('completeKicker').textContent='LOG ACCOMPLISHMENT';byId('completeTaskName').textContent=c?.name||i.name;
+    byId('completeEditHelp').classList.add('hidden');byId('toggleCompletionDateBtn').classList.remove('hidden');byId('completionScheduleChoice').classList.add('hidden');
+    byId('completedDate').max=toISO(today());setCompletionDatePickerVisible(false);byId('completeDialog').showModal();
+  }
+  function logUpkeep({choreId=null,oneOffId=null,name='',category='',date=toISO(today())}){
+    const c=choreById(choreId),existing=instanceById(oneOffId);
+    if(!upkeepValidDate(date)||date>toISO(today())){toast('Choose today or an earlier valid date');return false;}
+    if(choreId&&(!c||c.active===false))return false;
+    if(oneOffId&&(!existing||isTerminalInstance(existing)))return false;
+    name=(c?.name||existing?.name||name).trim();category=c?.category||existing?.category||category;
+    if(!name)return false;
+    if(c&&upkeepCompletionRows().some(h=>h.choreId===c.id&&upkeepHistoryDate(h)===date)&&!confirm('This chore already has a log for this date. Log it again?'))return false;
+    const stamp=completionTimestampForDate(date),previous=c?upkeepLatest(c)||null:null;
+    const i=existing||{id:uid('inst'),choreId:c?.id||null,name,category,oneOff:!c,assignedTo:'either',createdAt:new Date().toISOString(),originalDue:date,scheduledDate:date,plannedDate:date};
+    Object.assign(i,{completed:true,completedAt:stamp,completedDate:date,completedTimeKnown:date===toISO(today()),completedBy:null,upkeepLog:true,upkeepPreviousLast:previous});
+    if(existing)i.upkeepWasOneOff=true;else state.instances.push(i);
+    state.history.push({id:uid('hist'),instanceId:i.id,choreId:c?.id||null,name,category,completedAt:stamp,completedDate:date,completedTimeKnown:i.completedTimeKnown,upkeepLog:true,originallyDue:i.originalDue||date,plannedFor:date});
+    if(c&&(!previous||date>=previous)){
+      i.upkeepBeforeTiming={startDate:c.startDate,nextDueOverride:c.nextDueOverride,lastSkippedDue:c.lastSkippedDue,lastRolledDue:c.lastRolledDue,lastDueSatisfied:c.lastDueSatisfied};
+      c.lastCompleted=date;c.lastSkippedDue=null;c.lastRolledDue=null;c.lastDueSatisfied=date;c.nextDueOverride=null;
+      if((c.recurrenceType||'interval')==='interval'&&effectiveScheduleBehavior(c)!=='fixed'&&c.startDate>date)c.startDate=date;
+      i.upkeepAfterTiming={startDate:c.startDate,nextDueOverride:c.nextDueOverride,lastSkippedDue:c.lastSkippedDue,lastRolledDue:c.lastRolledDue,lastDueSatisfied:c.lastDueSatisfied};
+    }
+    saveState('Logged — that counts!');renderAll();return true;
+  }
+  function editUpkeepHistory(historyId,date){
+    const h=state.history.find(x=>x.id===historyId&&x.completedAt&&x.action!=='skipped');
+    if(!h||!upkeepValidDate(date)||date>toISO(today())){toast('Choose today or an earlier valid date');return false;}
+    const c=choreById(h.choreId),i=instanceById(h.instanceId),old=upkeepHistoryDate(h),prior=c?upkeepLatest(c):null;
+    if(old!==date){
+      const stamp=completionTimestampForDate(date);Object.assign(h,{completedAt:stamp,completedDate:date,completedTimeKnown:date===toISO(today())});
+      if(i)Object.assign(i,{completedAt:stamp,completedDate:date,completedTimeKnown:h.completedTimeKnown});
+      if(c){if(c.lastCompleted===old&&prior===old)c.lastCompleted=i?.upkeepPreviousLast&&i.upkeepPreviousLast!==old?i.upkeepPreviousLast:null;c.lastCompleted=upkeepLatest(c)||null;if(prior!==c.lastCompleted)c.nextDueOverride=null;}
+    }
+    saveState('Completion corrected');renderAll();return true;
+  }
+  function openUpkeepHistoryEdit(h){
+    const f=byId('completeForm');f.dataset.mode='upkeep-edit';f.dataset.historyId=h.id;
+    byId('completeKicker').textContent='EDIT COMPLETION';byId('completeTaskName').textContent=h.name;byId('completeEditHelp').classList.remove('hidden');
+    byId('toggleCompletionDateBtn').classList.add('hidden');byId('completedDateLabel').classList.remove('hidden');byId('completionScheduleChoice').classList.add('hidden');
+    byId('completedDate').max=toISO(today());byId('completedDate').value=upkeepHistoryDate(h);byId('confirmCompleteBtn').textContent='Save correction';byId('completeDialog').showModal();
+  }
+  function undoUpkeepLog(h){
+    const i=instanceById(h.instanceId),c=choreById(h.choreId);if(!h.upkeepLog||!i?.upkeepLog||!confirm('Remove this accidental completion log?'))return;
+    const old=upkeepHistoryDate(h);
+    state.history=state.history.filter(x=>x.id!==h.id);
+    // Existing one-off plans are restored, not lost.
+    if(i.oneOff&&i.upkeepWasOneOff){i.completed=false;i.completedAt=null;i.completedDate=null;delete i.upkeepLog;}
+    else state.instances=state.instances.filter(x=>x.id!==i.id);
+    if(c&&c.lastCompleted===old){c.lastCompleted=i.upkeepPreviousLast&&i.upkeepPreviousLast!==old?i.upkeepPreviousLast:null;c.lastCompleted=upkeepLatest(c)||null;if(i.upkeepBeforeTiming&&i.upkeepAfterTiming){for(const k of Object.keys(i.upkeepBeforeTiming)){if(c[k]===i.upkeepAfterTiming[k])c[k]=i.upkeepBeforeTiming[k];}}else c.lastDueSatisfied=c.lastCompleted;}
+    saveState('Log removed');renderAll();
+  }
+  function renderUpkeepHistory(){
+    const rows=recentUpkeep(historyDays),list=byId('historyList');list.innerHTML='';byId('historyCount').textContent=rows.length+' logged';
+    if(!rows.length)list.innerHTML='<p class="upkeep-empty">No completions recorded in this time range.</p>';
+    rows.forEach(h=>{
+      const row=document.createElement('div');row.className='upkeep-history-row';
+      row.innerHTML=`<span class="upkeep-checkmark">✓</span><div><strong>${esc(h.name)}</strong><small>${esc(upkeepDateLabel(upkeepHistoryDate(h)))} · ${esc(h.category||'Household')}</small></div><div class="upkeep-history-actions"><button class="text-btn upkeep-history-edit" type="button">Edit date</button>${h.upkeepLog?'<button class="text-btn upkeep-history-undo" type="button">Undo</button>':''}</div>`;
+      row.querySelector('.upkeep-history-edit').onclick=()=>openUpkeepHistoryEdit(h);row.querySelector('.upkeep-history-undo')?.addEventListener('click',()=>undoUpkeepLog(h));list.append(row);
+    });
+    const skipped=state.history.filter(h=>h.action==='skipped'||(!h.completedAt&&h.skippedAt));byId('legacySkipDetails').classList.toggle('hidden',!skipped.length);
+    const archive=byId('legacySkipList');archive.innerHTML='';skipped.slice().sort((a,b)=>(b.skippedAt||'').localeCompare(a.skippedAt||'')).forEach(h=>{const row=document.createElement('div');row.className='upkeep-archive-row';row.textContent=h.name+' · '+(h.originallyDue||h.plannedFor||'Earlier cycle');archive.append(row);});
+  }
+
   function renderAll() {
-    syncPlannerForToday();
-    renderPeopleSelects(); renderToday(); renderOverview(); renderPlanner(); renderChores(); renderHistory(); renderSettings();
+    renderPeopleSelects(); renderUpkeepHome(); renderUpkeepInventory(); renderUpkeepHistory(); renderUpkeepClean(); renderSettings();
   }
 
   function todayOpenInstances(){
@@ -2101,20 +2282,20 @@
   function openChore(id=null){
     const d=document.getElementById('choreDialog'), c=id?choreById(id):null;
     document.getElementById('choreModalKicker').textContent=c?'EDIT ROUTINE':'NEW ROUTINE';document.getElementById('choreModalTitle').textContent=c?'Edit chore':'Add chore';
-    document.getElementById('choreId').value=c?.id||'';document.getElementById('choreName').value=c?.name||'';document.getElementById('choreCategory').value=c?.category||'Cleaning';
+    byId('upkeepTracking').value=c?.upkeepTracking||'auto';byId('upkeepActive').checked=c?.active!==false;document.getElementById('choreId').value=c?.id||'';document.getElementById('choreName').value=c?.name||'';document.getElementById('choreCategory').value=c?.category||'Cleaning';
     const type=c?.recurrenceType||'interval';document.getElementById('recurrenceType').value=type;
     document.getElementById('recurrenceValue').value=c?.recurrenceValue||7;document.getElementById('recurrenceUnit').value=c?.recurrenceUnit||'days';
     document.getElementById('weeklyInterval').value=type==='weekly'?(c?.recurrenceValue||1):1;document.getElementById('weeklyDay').value=String(c?.weekday??0);
     document.getElementById('monthlyDayInterval').value=type==='monthly-day'?(c?.recurrenceValue||1):1;document.getElementById('monthDay').value=c?.monthDay||1;
     document.getElementById('monthlyWeekdayInterval').value=type==='monthly-weekday'?(c?.recurrenceValue||1):1;document.getElementById('monthOrdinal').value=String(c?.monthOrdinal??'1');document.getElementById('monthWeekday').value=String(c?.monthWeekday??0);
-    document.getElementById('choreImportance').value=c?.importance||'regular';document.getElementById('choreEffort').value=c?.effort||'auto';document.getElementById('choreGrace').value=c?.graceOverride??'';const behavior=document.getElementById('scheduleBehavior');behavior.value=type==='interval'?(c?.scheduleBehavior||'completion'):'fixed';behavior.dataset.intervalValue=type==='interval'?(c?.scheduleBehavior||'completion'):'completion';document.getElementById('choreDateMeaning').value=c?.dateMeaning||(((type==='interval')&&(c?.scheduleBehavior==='fixed'))?'fixed':'target');document.getElementById('lastCompleted').value=c?.lastCompleted||'';
+    document.getElementById('choreImportance').value=c?.importance||'regular';document.getElementById('choreEffort').value=c?.effort||'auto';document.getElementById('choreGrace').value=c?.graceOverride??'';const behavior=document.getElementById('scheduleBehavior');behavior.value=type==='interval'?(c?effectiveScheduleBehavior(c):'completion'):'fixed';behavior.dataset.intervalValue=type==='interval'?(c?effectiveScheduleBehavior(c):'completion'):'completion';document.getElementById('choreDateMeaning').value=c?.dateMeaning||(((type==='interval')&&(c?.scheduleBehavior==='fixed'))?'fixed':'target');document.getElementById('lastCompleted').value=c?upkeepLatest(c)||'':'';document.getElementById('lastCompleted').max=toISO(today());
     const startDate=c?.startDate||toISO(today());document.getElementById('startDate').value=startDate;
-    const nextInput=document.getElementById('nextDueDate');const shownNext=c?nextDue(c):startDate;nextInput.value=shownNext;nextInput.dataset.natural=c?nextDue(c,true):startDate;nextInput.dataset.hadOverride=c?.nextDueOverride?'1':'0';nextInput.dataset.userEdited='0';
+    const nextInput=document.getElementById('nextDueDate');const shownNext=c?upkeepTarget(c,upkeepLatest(c)):startDate;nextInput.value=shownNext;nextInput.dataset.natural=c?upkeepTarget({...c,nextDueOverride:null},upkeepLatest(c)):startDate;nextInput.dataset.hadOverride=c?.nextDueOverride?'1':'0';nextInput.dataset.userEdited='0';
     document.getElementById('choreTags').value=normalizeTags(c?.tags).join(', ');document.getElementById('choreAreas').value=c?.areas||'';
     document.getElementById('behaviorDetails').open=false;
     document.getElementById('advancedScheduleDetails').open=false;
     document.querySelector('.optional-details')?.removeAttribute('open');
-    setRecurrenceFields(type);updateBehaviorSummary();d.showModal();
+    byId('deleteUpkeepChore').classList.toggle('hidden',!c);setRecurrenceFields(type);updateBehaviorSummary();d.showModal();
   }
 
   function recurrenceDataFromForm(){
@@ -2132,7 +2313,7 @@
     const input=document.getElementById('nextDueDate');if(!input)return;
     if(!force&&(input.dataset.userEdited==='1'||input.dataset.hadOverride==='1'))return;
     const id=document.getElementById('choreId').value;const existing=id?choreById(id):null;
-    input.value=naturalNextDue(recurrenceDraftFromForm(existing));
+    input.value=upkeepTarget(recurrenceDraftFromForm(existing));
   }
   function handleScheduleBasisChange(){
     const input=document.getElementById('nextDueDate');
@@ -2163,22 +2344,18 @@
       id:id||uid('chore'),name:document.getElementById('choreName').value.trim(),category:document.getElementById('choreCategory').value,
       assignee:'either',...recurrence,
       importance:document.getElementById('choreImportance').value,effort:document.getElementById('choreEffort').value||'auto',graceOverride:document.getElementById('choreGrace').value===''?null:Number(document.getElementById('choreGrace').value),scheduleBehavior:recurrence.recurrenceType==='interval'?document.getElementById('scheduleBehavior').value:'fixed',dateMeaning:document.getElementById('choreDateMeaning').value||'target',
-      lastCompleted:submittedLastCompleted,lastDueSatisfied:submittedLastDueSatisfied,tags:normalizeTags(document.getElementById('choreTags').value),areas:document.getElementById('choreAreas').value.trim(),active:true,
+      lastCompleted:submittedLastCompleted,lastDueSatisfied:submittedLastDueSatisfied,tags:normalizeTags(document.getElementById('choreTags').value),areas:document.getElementById('choreAreas').value.trim(),active:byId('upkeepActive').checked,upkeepTracking:byId('upkeepTracking').value,
       startDate,nextDueOverride:null,anchorDate:startDate,createdAt:existing?.createdAt||new Date().toISOString()
     };
     if(!data.name)return;
     // Work out the natural date using the edited recurrence. If the entered Next due differs, store a one-cycle override.
-    const natural=naturalNextDue(data);const nextInput=document.getElementById('nextDueDate');
+    const natural=upkeepTarget(data);const nextInput=document.getElementById('nextDueDate');
     const keepOrCreateOverride=nextInput.dataset.userEdited==='1'||nextInput.dataset.hadOverride==='1';
     data.nextDueOverride=keepOrCreateOverride&&requestedNext&&requestedNext!==natural?requestedNext:null;
     if(existing)Object.assign(existing,data);else state.chores.push(data);
     const target=existing||data;
     const scheduleChanged=!existing||beforeSignature!==scheduleSignature(target);
-    if(scheduleChanged){
-      state.instances=state.instances.filter(i=>i.choreId!==target.id||i.completed||i.skipped||i.cancelled);
-      ensureDueForecastsPlanned();
-    }else saveState(existing?'Chore updated':'Chore added');
-    if(scheduleChanged)saveState(existing?'Chore schedule updated':'Chore added');
+    saveState(existing?'Chore updated':'Chore added');
     document.getElementById('choreDialog').close();renderAll();
   }
 
@@ -2873,7 +3050,7 @@
 
   function defaultSnapshotFromCurrent(){
     const chores=JSON.parse(JSON.stringify(state.chores)).map(c=>{
-      const currentNext=nextDue(c);
+      const currentNext=upkeepTarget(c,upkeepLatest(c));
       const copy=normalizeChore(c);
       // Completion records are live history, not part of a reset template. Preserve the date currently shown as Next due.
       copy.lastCompleted=null;copy.lastDueSatisfied=null;copy.lastSkippedDue=null;copy.lastRolledDue=null;copy.lastCompletionChoice=null;copy.nextDueOverride=currentNext;
@@ -2882,14 +3059,14 @@
     return {savedAt:new Date().toISOString(),chores};
   }
   function setCurrentAsDefault(){
-    if(!confirm(`Use the current ${state.chores.length} chore${state.chores.length===1?'':'s'} as your reset default? Names, categories, recurrence rules, start/next dates, importance, tags and notes will be saved. Completion history and this week's plan will not.`))return;
+    if(!confirm(`Use the current ${state.chores.length} chore${state.chores.length===1?'':'s'} as your reset default? Names, categories, recurrence rules, start/next dates, importance, tags and notes will be saved. Completion history will not.`))return;
     state.customDefault=defaultSnapshotFromCurrent();
     saveState('Current chore setup is now your default');renderSettings();
   }
   function resetToDefaults(){
     const hasCustom=!!state.customDefault?.chores?.length;
     const label=hasCustom?'your saved custom default':'the built-in chore list';
-    if(!confirm(`Reset chores, weekly plans, and history to ${label}? Your app and cloud settings will be kept.`))return;
+    if(!confirm(`Reset chores and erase completion history to ${label}? Your app and cloud settings will be kept.`))return;
     const keptSettings=JSON.parse(JSON.stringify(state.settings||{}));
     const keptDefault=state.customDefault?JSON.parse(JSON.stringify(state.customDefault)):null;
     const fresh=starter();
@@ -2919,54 +3096,35 @@
 
   function bind(){
     document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>switchView(b.dataset.view)));
-    document.getElementById('openPlannerBtn').addEventListener('click',()=>switchView('planner'));
-    document.getElementById('overviewToggleBtn').addEventListener('click',()=>{overviewShowAll=!overviewShowAll;renderOverview();});
-    document.getElementById('addChoreBtn').addEventListener('click',()=>openChore());
-    document.getElementById('choreSearch').addEventListener('input',renderChores);
-    document.getElementById('importanceFilter').addEventListener('change',e=>{choreFilters.importance=e.target.value;renderChores();});
-    document.getElementById('effortFilter').addEventListener('change',e=>{choreFilters.effort=e.target.value;renderChores();});
-    document.getElementById('tagFilter').addEventListener('change',e=>{choreFilters.tag=e.target.value;renderChores();});
-    document.getElementById('dueStatusFilter').addEventListener('change',e=>{choreFilters.status=e.target.value;renderChores();});
-    document.getElementById('choreSortSelect').addEventListener('change',e=>{const [key,dir]=e.target.value.split(':');setChoreSort(key,dir);});
-    document.querySelectorAll('.sort-head').forEach(btn=>btn.addEventListener('click',()=>setChoreSort(btn.dataset.sort)));
-    document.getElementById('clearChoreFiltersBtn').addEventListener('click',()=>{activeCategory='All';choreFilters={importance:'all',effort:'all',tag:'all',status:'all'};document.getElementById('choreSearch').value='';renderChores();});
-    document.getElementById('selectAllFilteredBtn').addEventListener('click',()=>{const shown=filteredSortedChores();const all=shown.length&&shown.every(c=>selectedChoreIds.has(c.id));shown.forEach(c=>all?selectedChoreIds.delete(c.id):selectedChoreIds.add(c.id));renderChores();});
-    document.getElementById('selectVisibleCheckbox').addEventListener('change',e=>{const shown=filteredSortedChores();shown.forEach(c=>e.target.checked?selectedChoreIds.add(c.id):selectedChoreIds.delete(c.id));renderChores();});
-    document.getElementById('clearSelectionBtn').addEventListener('click',()=>{selectedChoreIds.clear();renderChores();});
-    document.getElementById('batchEditBtn').addEventListener('click',openBatchEdit);
-    document.getElementById('batchDeleteBtn').addEventListener('click',batchDeleteSelected);
-    document.getElementById('batchTagMode').addEventListener('change',e=>{document.getElementById('batchTagsLabel').classList.toggle('hidden',e.target.value==='none'||e.target.value==='clear');});
-    document.getElementById('applyBatchEditBtn').addEventListener('click',e=>{e.preventDefault();applyBatchEdit();});
+    document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>switchView(b.dataset.go)));
+    byId('mobileSyncButton').addEventListener('click',()=>switchView('settings'));
+    byId('upkeepCategory').innerHTML='<option value="all">All categories</option>'+CATEGORIES.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    byId('otherLogCategory').innerHTML=CATEGORIES.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    byId('addChoreBtn').onclick=()=>openChore();
+    byId('deleteUpkeepChore').onclick=()=>{const id=byId('choreId').value;if(id){deleteChore(id);if(!choreById(id))byId('choreDialog').close();}};
+    byId('upkeepSearch').oninput=renderUpkeepInventory;
+    ['upkeepCategory','upkeepEffort','upkeepSort'].forEach(id=>byId(id).onchange=renderUpkeepInventory);
+    document.querySelectorAll('[data-inventory]').forEach(b=>b.onclick=()=>{inventoryMode=b.dataset.inventory;document.querySelectorAll('[data-inventory]').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-pressed',String(x===b));});renderUpkeepInventory();});
+    document.querySelectorAll('[data-history-days]').forEach(b=>b.onclick=()=>{historyDays=Number(b.dataset.historyDays);document.querySelectorAll('[data-history-days]').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-pressed',String(x===b));});renderUpkeepHistory();});
+    byId('suggestCleanBtn').onclick=startUpkeepSession;
+    byId('logOtherBtn').onclick=()=>{byId('otherLogName').value='';byId('otherLogDate').max=toISO(today());byId('otherLogDate').value=toISO(today());byId('otherLogDialog').showModal();};
+    byId('closeOtherLog').onclick=()=>byId('otherLogDialog').close();
+    byId('saveOtherLog').onclick=e=>{e.preventDefault();if(byId('otherLogForm').reportValidity()&&logUpkeep({name:byId('otherLogName').value,category:byId('otherLogCategory').value,date:byId('otherLogDate').value}))byId('otherLogDialog').close();};
+    byId('saveChoreBtn').onclick=e=>{e.preventDefault();const fields={interval:['recurrenceValue'],weekly:['weeklyInterval'],'monthly-day':['monthlyDayInterval','monthDay'],'monthly-weekday':['monthlyWeekdayInterval']}[byId('recurrenceType').value]||[];if(['choreName','startDate','lastCompleted','nextDueDate','choreGrace',...fields].some(id=>!byId(id).reportValidity()))return;saveChoreFromForm();};
+    byId('confirmCompleteBtn').onclick=e=>{
+      e.preventDefault();const f=byId('completeForm'),date=byId('completedDate').value;
+      if(f.dataset.mode==='upkeep-edit'?editUpkeepHistory(f.dataset.historyId,date):logUpkeep({choreId:f.dataset.choreId||null,oneOffId:f.dataset.oneOffId||null,date}))byId('completeDialog').close();
+    };
     document.getElementById('recurrenceType').addEventListener('change',e=>{setRecurrenceFields(e.target.value);handleScheduleBasisChange();});
     ['recurrenceValue','recurrenceUnit','weeklyInterval','weeklyDay','monthlyDayInterval','monthDay','monthlyWeekdayInterval','monthOrdinal','monthWeekday','startDate','lastCompleted','scheduleBehavior'].forEach(id=>document.getElementById(id)?.addEventListener('change',handleScheduleBasisChange));
     ['choreGrace','choreDateMeaning'].forEach(id=>document.getElementById(id)?.addEventListener('change',updateBehaviorSummary));
     document.getElementById('nextDueDate').addEventListener('input',e=>{e.target.dataset.userEdited='1';});
     document.getElementById('clearNextDueBtn').addEventListener('click',()=>{const input=document.getElementById('nextDueDate');input.dataset.hadOverride='0';input.dataset.userEdited='0';refreshNextDuePreview(true);toast('Next date reset to schedule');});
-    document.getElementById('saveChoreBtn').addEventListener('click',e=>{e.preventDefault();saveChoreFromForm();});
     document.getElementById('toggleCompletionDateBtn').addEventListener('click',()=>{const label=document.getElementById('completedDateLabel');setCompletionDatePickerVisible(label.classList.contains('hidden'));});
-    document.getElementById('confirmCompleteBtn').addEventListener('click',e=>{e.preventDefault();const id=document.getElementById('completeInstanceId').value;const form=document.getElementById('completeForm');const date=document.getElementById('completedDate').value||toISO(today());if(form.dataset.mode==='edit'){if(editCompletedInstance(id,date))document.getElementById('completeDialog').close();return;}const chore=choreById(instanceById(id)?.choreId);let choice=null;if(chore?.scheduleBehavior==='ask')choice=document.querySelector('input[name="scheduleChoice"]:checked')?.value;if(completeInstance(id,choice,date))document.getElementById('completeDialog').close();});
-    document.getElementById('confirmMoveBtn').addEventListener('click',e=>{e.preventDefault();const target=document.getElementById('moveInstanceId').value;const date=document.getElementById('moveDate').value;const pinned=document.getElementById('pinPlanDate').checked;const forecast=parseForecastMoveKey(target);if(forecast)scheduleForecast(forecast.choreId,forecast.dueDate,date,'either',pinned);else moveInstance(target,date,'either',pinned);document.getElementById('moveDialog').close();});
-    document.getElementById('skipOccurrenceBtn').addEventListener('click',()=>{const id=document.getElementById('moveInstanceId').value;const i=instanceById(id);if(!i)return;const chore=choreById(i.choreId);const word=chore?routineDateWord(chore,true):'planned';if(confirm(`Skip “${i.name}” for this ${word} cycle? This will not count as completed.`)){document.getElementById('moveDialog').close();skipInstance(id,'manual');}});
-    document.querySelectorAll('[data-planner-view]').forEach(b=>b.addEventListener('click',()=>{plannerViewMode=b.dataset.plannerView;plannerWeekStart=plannerViewMode==='month'?new Date(plannerWeekStart.getFullYear(),plannerWeekStart.getMonth(),1):startOfWeek(plannerWeekStart);renderPlanner();}));
-    document.getElementById('prevWeekBtn').addEventListener('click',()=>{if(plannerViewMode==='month')plannerWeekStart=new Date(plannerWeekStart.getFullYear(),plannerWeekStart.getMonth()-1,1);else plannerWeekStart=addDays(plannerWeekStart,plannerViewMode==='fortnight'?-14:-7);renderPlanner();});
-    document.getElementById('nextWeekBtn').addEventListener('click',()=>{if(plannerViewMode==='month')plannerWeekStart=new Date(plannerWeekStart.getFullYear(),plannerWeekStart.getMonth()+1,1);else plannerWeekStart=addDays(plannerWeekStart,plannerViewMode==='fortnight'?14:7);renderPlanner();});
-    document.getElementById('weekLabelBtn').addEventListener('click',()=>{plannerWeekStart=plannerViewMode==='month'?new Date(today().getFullYear(),today().getMonth(),1):startOfWeek(today());renderPlanner();});
-    document.getElementById('addOneOffBtn').addEventListener('click',()=>{document.getElementById('oneOffDate').value=maxISO(toISO(plannerPeriod().start),toISO(today()));document.getElementById('oneOffEffort').value='medium';document.getElementById('oneOffCategory').value='Cleaning';document.getElementById('oneOffDialog').showModal();});
-    document.getElementById('saveOneOffBtn').addEventListener('click',e=>{e.preventDefault();addOneOff();});
-    document.getElementById('recoveryNudgeBtn').addEventListener('click',openCapacityMode);
-    document.getElementById('mobileMoreBtn')?.addEventListener('click',()=>document.getElementById('mobileMoreDialog').showModal());
-    document.getElementById('mobileSyncButton')?.addEventListener('click',()=>switchView('settings'));
-    document.getElementById('closeMobileMoreBtn')?.addEventListener('click',()=>document.getElementById('mobileMoreDialog').close());
-    document.querySelectorAll('[data-more-view]').forEach(b=>b.addEventListener('click',()=>{document.getElementById('mobileMoreDialog').close();switchView(b.dataset.moreView);}));
-    document.querySelectorAll('[data-capacity]').forEach(b=>b.addEventListener('click',()=>{capacityMode=b.dataset.capacity;document.querySelectorAll('[data-capacity]').forEach(x=>x.classList.toggle('active',x===b));renderCapacityPlan();}));
-    document.getElementById('applyCapacityPlanBtn').addEventListener('click',e=>{e.preventDefault();applyCapacityPlan();});
-    document.getElementById('energyBtn').addEventListener('click',()=>{energyMode='soon';document.querySelectorAll('[data-energy]').forEach(b=>b.classList.toggle('active',b.dataset.energy==='soon'));renderEnergySuggestions();document.getElementById('energyDialog').showModal();});
-    document.querySelectorAll('[data-energy]').forEach(b=>b.addEventListener('click',()=>{energyMode=b.dataset.energy;document.querySelectorAll('[data-energy]').forEach(x=>x.classList.toggle('active',x===b));renderEnergySuggestions();}));
     document.getElementById('saveSettingsBtn').addEventListener('click',saveSettings);document.getElementById('pushCloudBtn').addEventListener('click',pushCloud);document.getElementById('pullCloudBtn').addEventListener('click',pullCloud);
     document.getElementById('exportBtn').addEventListener('click',exportData);document.getElementById('importInput').addEventListener('change',e=>{if(e.target.files?.[0])importData(e.target.files[0]);e.target.value='';});
     document.getElementById('setDefaultBtn').addEventListener('click',setCurrentAsDefault);
     document.getElementById('resetDemoBtn').addEventListener('click',resetToDefaults);
-    document.addEventListener('keydown',e=>{if(e.key==='Escape')closePlannerQuickMenu();});
   }
 
   bind(); renderAll();

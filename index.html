@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Household" />
-  <title>Household — Chore Planner</title>
+  <title>Household — Home Upkeep</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
@@ -20,15 +20,14 @@
         <div class="brand-mark" aria-hidden="true">🏡</div>
         <div>
           <div class="brand-title">Household</div>
-          <div class="brand-subtitle">done enough for today</div>
+          <div class="brand-subtitle">home upkeep, at your pace</div>
         </div>
       </div>
       <nav class="desktop-nav">
-        <button class="nav-btn active" data-view="today"><span>☀️</span> Today</button>
-        <button class="nav-btn" data-view="overview"><span>🏡</span> Overview</button>
-        <button class="nav-btn" data-view="planner"><span>🗓️</span> Planner</button>
+        <button class="nav-btn active" data-view="home"><span>🏡</span> Home</button>
         <button class="nav-btn" data-view="chores"><span>🧽</span> Chores</button>
-        <button class="nav-btn" data-view="history"><span>✓</span> History</button>
+        <button class="nav-btn" data-view="clean"><span>✨</span> I want to clean</button>
+        <button class="nav-btn" data-view="history"><span>✓</span> Accomplishments</button>
         <button class="nav-btn" data-view="settings"><span>⚙️</span> Settings</button>
       </nav>
       <div class="sidebar-foot">
@@ -41,216 +40,36 @@
         <span class="mobile-sync-dot" id="mobileSyncDot" aria-hidden="true"></span>
         <span id="mobileSyncStatus">Cloud sync not checked yet</span>
       </button>
-      <section class="view active" id="view-today" aria-labelledby="todayTitle">
-        <div class="page-head today-head">
-          <div>
-            <p class="eyebrow" id="todayDate"></p>
-            <h1 id="todayTitle">Today</h1>
-            <p class="page-subtitle">Only what actually needs your attention today.</p>
-          </div>
-          <button class="ghost-btn desktop-only" id="openPlannerBtn">Open weekly planner</button>
-        </div>
-
-        <div id="doneBanner" class="done-banner hidden">
-          <div class="done-icon">✨</div>
-          <div>
-            <h2>You’re done for today.</h2>
-            <p id="doneBannerText">Everything else can wait.</p>
-          </div>
-        </div>
-
-        <div class="today-grid">
-          <section class="panel primary-panel">
-            <div class="panel-head">
-              <div>
-                <p class="section-kicker">TODAY’S PLAN</p>
-                <h2 id="todayPlanHeading">Household chores</h2>
-              </div>
-              <span class="count-pill" id="todayCount">0 left</span>
-            </div>
-            <div id="recoveryNudge" class="recovery-nudge hidden">
-              <div>
-                <strong>Plans piled up?</strong>
-                <span>You do not have to turn every missed target into today’s job.</span>
-              </div>
-              <button type="button" class="secondary-btn" id="recoveryNudgeBtn">🪫 Reset today</button>
-            </div>
-            <div id="todayTaskList" class="task-list"></div>
-            <div id="todayEmpty" class="empty-state hidden">
-              <div class="empty-illustration">☕</div>
-              <h3>Nothing else is required today.</h3>
-              <p>The rest of the house can wait until its turn.</p>
-            </div>
+      <section class="view active upkeep-view" id="view-home" aria-labelledby="homeTitle">
+        <div class="page-head upkeep-head"><div><p class="eyebrow" id="homeDate"></p><h1 id="homeTitle">Home upkeep</h1><p class="page-subtitle">A little care goes a long way.</p></div><button class="primary-btn" data-go="clean">✨ I want to clean</button></div>
+        <div class="upkeep-home-grid">
+          <section class="panel upkeep-welcome">
+            <p class="section-kicker">YOUR HOME, AT YOUR PACE</p><h2 id="homeHeadline"></h2><p id="homeMessage"></p>
+            <div class="upkeep-stat-grid"><div><strong id="homeDoneCount">0</strong><span>Logged in the last 7 days</span></div><div><strong id="homeCurrentCount">0</strong><span>Within suggested rhythm</span></div></div>
+            <p class="upkeep-note">This reflects what you've logged, not everything you've actually done.</p>
           </section>
-
-          <aside class="today-side">
-            <section class="panel compact-panel">
-              <p class="section-kicker">TODAY, SO FAR</p>
-              <div class="today-stat"><strong id="completedTodayCount">0</strong><span>chores completed</span></div>
-              <div id="completedTodayList" class="mini-list"></div>
-            </section>
-
-            <section class="panel energy-panel">
-              <div>
-                <p class="section-kicker">OPTIONAL</p>
-                <h3>Still have some energy?</h3>
-                <p>Only look ahead if you genuinely want to.</p>
-              </div>
-              <button class="primary-btn" id="energyBtn">✨ I have energy for more</button>
-            </section>
-          </aside>
+          <section class="panel upkeep-recent"><div class="panel-head"><h2>Recent accomplishments</h2><button class="text-btn" data-go="history">View all</button></div><div id="homeRecent"></div></section>
+          <section class="panel upkeep-opportunities"><div class="panel-head"><div><h2>Ideas for next time</h2><p class="tiny-text">A few things to consider when you feel like cleaning.</p></div></div><div id="homeIdeas" class="upkeep-list"></div><button class="secondary-btn upkeep-full" data-go="chores">Browse all chores</button></section>
         </div>
       </section>
-
-      <section class="view" id="view-overview" aria-labelledby="overviewTitle">
-        <div class="page-head overview-head">
-          <div>
-            <p class="eyebrow">HOUSEHOLD HEALTH</p>
-            <h1 id="overviewTitle">Household Overview</h1>
-            <p class="page-subtitle">A calm look at how recently the household has been maintained — not another checklist to finish.</p>
-          </div>
-          <button class="secondary-btn" id="overviewToggleBtn">Show all chores</button>
-        </div>
-
-        <section class="overview-summary" id="overviewSummary" aria-live="polite">
-          <div class="overview-summary-icon" aria-hidden="true">🏡</div>
-          <div>
-            <p class="section-kicker">RIGHT NOW</p>
-            <h2 id="overviewSummaryTitle">Household is in good shape</h2>
-            <p id="overviewSummaryText">Important chores are within their normal maintenance windows.</p>
-          </div>
+      <section class="view upkeep-view" id="view-chores" aria-labelledby="choresTitle">
+        <div class="page-head upkeep-head"><div><h1 id="choresTitle">Chores</h1><p class="page-subtitle">Last done, suggested rhythm, and what could use attention.</p></div><button class="primary-btn" id="addChoreBtn">＋ Add chore</button></div>
+        <section class="panel upkeep-inventory">
+          <div class="upkeep-filters"><label class="upkeep-search">Search<input id="upkeepSearch" type="search" placeholder="Find a chore or room…"></label><label>Category<select id="upkeepCategory"><option value="all">All categories</option></select></label><label>Effort<select id="upkeepEffort"><option value="all">Any effort</option><option value="quick">Quick</option><option value="medium">Medium</option><option value="bigger">Bigger</option></select></label><label>Sort by<select id="upkeepSort"><option value="attention">Suggested timing</option><option value="name">Name A–Z</option><option value="oldest">Last logged (oldest)</option><option value="newest">Last logged (newest)</option></select></label></div>
+          <div class="upkeep-tabs" id="inventoryTabs" role="group" aria-label="Chore filter"><button type="button" data-inventory="tracked" class="active" aria-pressed="true">Tracked chores</button><button type="button" data-inventory="ready" aria-pressed="false">Ready / coming up</button><button type="button" data-inventory="habits" aria-pressed="false">Everyday habits</button><button type="button" data-inventory="inactive" aria-pressed="false">Paused</button></div>
+          <div class="upkeep-inventory-note" id="inventoryNote"></div><div class="upkeep-list" id="inventoryList"></div><div class="upkeep-oneoffs hidden" id="pendingOneOffs"></div>
         </section>
-
-        <div class="overview-layout">
-          <section class="panel overview-main-panel">
-            <div class="panel-head overview-panel-head">
-              <div>
-                <p class="section-kicker" id="overviewListKicker">IMPORTANT CHORES</p>
-                <h2 id="overviewListTitle">Household essentials</h2>
-                <p class="overview-help" id="overviewListHelp">Bars drain as chores age. Grace days still count as an acceptable maintenance window.</p>
-              </div>
-            </div>
-            <div id="overviewChoreList" class="overview-chore-list"></div>
-          </section>
-
-          <aside class="overview-side">
-            <section class="panel compact-panel">
-              <div class="panel-head">
-                <div>
-                  <p class="section-kicker">BY CATEGORY</p>
-                  <h3>At a glance</h3>
-                </div>
-              </div>
-              <div id="overviewCategoryList" class="overview-category-list"></div>
-            </section>
-            <section class="panel overview-reminder-panel">
-              <p class="section-kicker">THE POINT</p>
-              <h3>This is not a score.</h3>
-              <p>A draining bar means a chore is getting closer to its normal maintenance time — not that you should do it early.</p>
-            </section>
-          </aside>
+      </section>
+      <section class="view upkeep-view" id="view-clean" aria-labelledby="cleanTitle">
+        <div class="page-head upkeep-head"><div><h1 id="cleanTitle">I want to clean</h1><p class="page-subtitle">Choose what sounds manageable. Nothing gets scheduled.</p></div></div>
+        <div class="upkeep-clean-grid">
+          <section class="panel"><h2>What feels doable?</h2><div class="form-grid"><label>Energy<select id="cleanEnergy"><option value="1">Low — quick wins</option><option value="2" selected>Normal — quick or medium</option><option value="3">High — any effort</option></select></label><label>Time available<select id="cleanTime"><option value="15">15 minutes</option><option value="30" selected>30 minutes</option><option value="60">60 minutes</option></select></label><label class="upkeep-check"><input id="cleanHabits" type="checkbox"> Include optional everyday habits</label></div><button class="primary-btn upkeep-full" id="suggestCleanBtn">Show suggestions</button><p class="tiny-text upkeep-note">Hands-on time is estimated; laundry machine time is not included.</p></section>
+          <section class="panel"><div class="panel-head"><h2>Suggestions</h2></div><div id="cleanIdeas" class="upkeep-list"></div><p class="upkeep-stop">You don't have to finish these. You can stop whenever you like.</p></section>
         </div>
       </section>
-
-      <section class="view" id="view-planner" aria-labelledby="plannerTitle">
-        <div class="page-head planner-head">
-          <div>
-            <p class="eyebrow" id="plannerEyebrow">WEEKLY RESET</p>
-            <h1 id="plannerTitle">Weekly Planner</h1>
-            <p class="page-subtitle" id="plannerSubtitle">See the expected rhythm, then move only the chores you want to plan differently.</p>
-          </div>
-          <div class="planner-actions">
-            <button class="ghost-btn" id="prevWeekBtn" aria-label="Previous period">←</button>
-            <button class="ghost-btn week-label" id="weekLabelBtn"></button>
-            <button class="ghost-btn" id="nextWeekBtn" aria-label="Next period">→</button>
-          </div>
-        </div>
-        <div class="planner-view-row">
-          <div class="segmented planner-view-switch" id="plannerViewSwitch" aria-label="Planner view">
-            <button class="chip active" data-planner-view="week">Week</button>
-            <button class="chip" data-planner-view="fortnight">2 Weeks</button>
-            <button class="chip" data-planner-view="month">Month</button>
-          </div>
-          <div class="planner-legend" id="plannerLegend"><span><i class="legend-solid"></i> Planned</span><span><i class="legend-outline"></i> Forecast</span><span><i class="legend-quick"></i> Quick</span><span><i class="legend-medium"></i> Medium</span><span><i class="legend-bigger"></i> Bigger</span><span>📌 Pinned</span></div>
-        </div>
-        <div class="planner-note" id="plannerNote"><strong>Planning rule:</strong> routine dates are targets unless the chore is truly calendar-fixed. Planned dates are your intention; completed dates are what actually happened.</div>
-        <div class="week-board" id="weekBoard"></div>
-        <div class="planner-footer">
-          <button class="secondary-btn" id="addOneOffBtn">＋ Add one-off chore</button>
-        </div>
-      </section>
-
-      <section class="view" id="view-chores" aria-labelledby="choresTitle">
-        <div class="page-head">
-          <div>
-            <p class="eyebrow">HOUSEHOLD LIBRARY</p>
-            <h1 id="choresTitle">Chores</h1>
-            <p class="page-subtitle">Recurring routines live here quietly until they matter.</p>
-          </div>
-          <button class="primary-btn" id="addChoreBtn">＋ Add chore</button>
-        </div>
-        <div class="toolbar chore-toolbar">
-          <div class="segmented" id="categoryFilters"></div>
-          <label class="search-wrap"><span>⌕</span><input type="search" id="choreSearch" placeholder="Search chores, notes, or tags" /></label>
-        </div>
-        <div class="chore-filter-row">
-          <label>Importance<select id="importanceFilter"><option value="all">All importance</option><option value="essential">Essential</option><option value="regular">Regular</option><option value="low">Low stakes</option></select></label>
-          <label>Effort<select id="effortFilter"><option value="all">All effort</option><option value="auto">Auto</option><option value="quick">Quick</option><option value="medium">Medium</option><option value="bigger">Bigger</option></select></label>
-          <label>Tag<select id="tagFilter"><option value="all">All tags</option></select></label>
-          <label>Status<select id="dueStatusFilter"><option value="all">Any due status</option><option value="due">Due now / overdue</option><option value="overdue">Overdue only</option><option value="upcoming">Upcoming</option><option value="never">Never completed</option></select></label>
-          <label>Sort<select id="choreSortSelect">
-            <option value="name:asc">Name A–Z</option><option value="name:desc">Name Z–A</option>
-            <option value="nextDue:asc">Next due — soonest</option><option value="nextDue:desc">Next due — latest</option>
-            <option value="lastCompleted:desc">Last done — newest</option><option value="lastCompleted:asc">Last done — oldest / never</option>
-            <option value="recurrence:asc">Most frequent first</option><option value="recurrence:desc">Least frequent first</option>
-            <option value="importance:asc">Importance — highest first</option><option value="importance:desc">Importance — lowest first</option>
-            <option value="effort:asc">Effort — Auto → Bigger</option><option value="effort:desc">Effort — Bigger → Auto</option>
-            <option value="category:asc">Category A–Z</option><option value="category:desc">Category Z–A</option>
-          </select></label>
-          <button class="text-btn clear-filter-btn" id="clearChoreFiltersBtn">Clear filters</button>
-        </div>
-        <div class="chore-list-meta">
-          <span id="choreResultsCount">0 chores</span>
-          <button class="text-btn" id="selectAllFilteredBtn">Select all shown</button>
-        </div>
-        <div class="batch-bar hidden" id="batchBar">
-          <div><strong id="selectedChoreCount">0</strong> selected</div>
-          <div class="batch-actions">
-            <button class="secondary-btn" id="batchEditBtn">✎ Batch edit</button>
-            <button class="text-btn danger" id="batchDeleteBtn">Delete selected</button>
-            <button class="text-btn" id="clearSelectionBtn">Clear</button>
-          </div>
-        </div>
-        <div class="chore-table-wrap">
-          <table class="chore-table">
-            <thead><tr>
-              <th class="select-col"><input type="checkbox" id="selectVisibleCheckbox" aria-label="Select all shown chores" /></th>
-              <th><button class="sort-head" data-sort="name">Chore <span class="sort-indicator"></span></button></th>
-              <th><button class="sort-head" data-sort="category">Category <span class="sort-indicator"></span></button></th>
-              <th><button class="sort-head" data-sort="recurrence">Rhythm <span class="sort-indicator"></span></button></th>
-              <th><button class="sort-head" data-sort="importance">Importance <span class="sort-indicator"></span></button></th>
-              <th><button class="sort-head" data-sort="effort">Effort <span class="sort-indicator"></span></button></th>
-              <th><button class="sort-head" data-sort="lastCompleted">Last done <span class="sort-indicator"></span></button></th>
-              <th><button class="sort-head" data-sort="nextDue">Next / plan <span class="sort-indicator"></span></button></th>
-              <th></th>
-            </tr></thead>
-            <tbody id="choreTableBody"></tbody>
-          </table>
-        </div>
-        <div id="choreCardsMobile" class="chore-cards-mobile"></div>
-      </section>
-
-      <section class="view" id="view-history" aria-labelledby="historyTitle">
-        <div class="page-head">
-          <div>
-            <p class="eyebrow">JUST THE RECORD</p>
-            <h1 id="historyTitle">History</h1>
-            <p class="page-subtitle">A simple record of what got done and what was intentionally skipped. Use Edit to correct a record, undo an accidental skip, or change the chore setup.</p>
-          </div>
-        </div>
-        <div class="panel">
-          <div id="historyList" class="history-list"></div>
-        </div>
+      <section class="view upkeep-view" id="view-history" aria-labelledby="historyTitle">
+        <div class="page-head upkeep-head"><div><h1 id="historyTitle">Accomplishments</h1><p class="page-subtitle">A record of the care you've put into your home.</p></div><button class="secondary-btn" id="logOtherBtn">＋ Log something else</button></div>
+        <section class="panel"><div class="upkeep-history-head"><div class="upkeep-tabs" id="historyTabs" role="group" aria-label="History time range"><button type="button" data-history-days="7" class="active" aria-pressed="true">7 days</button><button type="button" data-history-days="14" aria-pressed="false">14 days</button><button type="button" data-history-days="30" aria-pressed="false">30 days</button><button type="button" data-history-days="0" aria-pressed="false">All time</button></div><span id="historyCount" class="count-pill"></span></div><div id="historyList" class="history-list upkeep-history"></div><details id="legacySkipDetails" class="upkeep-archive"><summary>Past skipped records (archive only)</summary><div id="legacySkipList"></div></details></section>
       </section>
 
       <section class="view" id="view-settings" aria-labelledby="settingsTitle">
@@ -263,8 +82,8 @@
         </div>
         <div class="settings-grid">
           <section class="panel">
-            <div class="panel-head"><div><p class="section-kicker">GRACE WINDOWS</p><h2>Default flexibility</h2></div></div>
-            <p class="setting-help">A chore can be scheduled within this many days after its target date before it is considered overdue.</p>
+            <div class="panel-head"><div><p class="section-kicker">GRACE WINDOWS</p><h2>Suggested timing flexibility</h2></div></div>
+            <p class="setting-help">Extra flexibility after a suggested target, before a routine is listed as ready to consider. Never creates a deadline.</p>
             <div class="form-grid three-col">
               <label>Essential<input id="graceEssential" type="number" min="0" max="14" /></label>
               <label>Regular<input id="graceRegular" type="number" min="0" max="14" /></label>
@@ -293,7 +112,7 @@
           </section>
           <section class="panel span-two danger-lite">
             <div class="panel-head"><div><p class="section-kicker">DATA</p><h2>Backup & reset</h2></div></div>
-            <p class="setting-help">Save your finished chore setup as the baseline that Reset restores. This includes chore names, categories, recurrence rules, schedule flexibility, effort, start/next dates, importance, tags and notes — not completion history or the current weekly plan.</p>
+            <p class="setting-help">Save your finished chore setup as the baseline that Reset restores. This includes chore names, categories, recurrence rules, tracking preferences, effort, timing, importance, tags and notes — not completion history.</p>
             <div class="button-row">
               <button class="secondary-btn" id="setDefaultBtn">★ Set current setup as default</button>
               <button class="secondary-btn" id="exportBtn">Export JSON backup</button>
@@ -307,17 +126,17 @@
     </main>
 
     <nav class="mobile-nav" aria-label="Mobile navigation">
-      <button class="mobile-nav-btn active" data-view="today"><span>☀️</span><small>Today</small></button>
-      <button class="mobile-nav-btn" data-view="overview"><span>🏡</span><small>Overview</small></button>
-      <button class="mobile-nav-btn" data-view="planner"><span>🗓️</span><small>Planner</small></button>
+      <button class="mobile-nav-btn active" data-view="home"><span>🏡</span><small>Home</small></button>
       <button class="mobile-nav-btn" data-view="chores"><span>🧽</span><small>Chores</small></button>
-      <button class="mobile-nav-btn" id="mobileMoreBtn" type="button"><span>•••</span><small>More</small></button>
+      <button class="mobile-nav-btn" data-view="clean"><span>✨</span><small>Clean</small></button>
+      <button class="mobile-nav-btn" data-view="history"><span>✓</span><small>Done</small></button>
+      <button class="mobile-nav-btn" data-view="settings"><span>⚙️</span><small>Settings</small></button>
     </nav>
   </div>
 
   <dialog id="choreDialog" class="modal chore-modal">
     <form method="dialog" id="choreForm">
-      <div class="modal-head chore-modal-head"><div><p class="section-kicker" id="choreModalKicker">NEW ROUTINE</p><h2 id="choreModalTitle">Add chore</h2></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div>
+      <div class="modal-head chore-modal-head"><div><p class="section-kicker" id="choreModalKicker">NEW ROUTINE</p><h2 id="choreModalTitle">Add chore</h2></div><button class="icon-btn" value="cancel" formnovalidate aria-label="Close">×</button></div>
       <input type="hidden" id="choreId" />
 
       <div class="chore-editor-body">
@@ -350,22 +169,23 @@
               <label>Week<select id="monthOrdinal"><option value="1">1st</option><option value="2">2nd</option><option value="3">3rd</option><option value="4">4th</option><option value="5">5th</option><option value="-1">Last</option></select></label>
               <label>Weekday<select id="monthWeekday"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="0">Sunday</option></select></label>
             </div>
-            <label class="span-two rhythm-start">Start date <span class="optional">first eligible target / schedule anchor</span><input id="startDate" type="date" required /></label>
+            <label class="span-two rhythm-start">Start date <span class="optional">first suggested date / calendar anchor</span><input id="startDate" type="date" required /></label>
           </div>
         </section>
 
         <section class="chore-editor-section">
-          <div class="editor-section-head"><div class="editor-section-icon">✨</div><div><h3>Planning</h3><p>How much this chore matters when the week gets messy.</p></div></div>
+          <div class="editor-section-head"><div class="editor-section-icon">✨</div><div><h3>Tracking preferences</h3><p>How this chore appears in your suggestions.</p></div></div>
           <div class="form-grid two-col">
             <label>Importance<select id="choreImportance"><option value="essential">Essential</option><option value="regular" selected>Regular</option><option value="low">Low stakes</option></select></label>
-            <label>Effort<select id="choreEffort"><option value="auto">Auto</option><option value="quick">Quick</option><option value="medium">Medium</option><option value="bigger">Bigger</option></select><span class="field-help">Used by Reset Today and small-win suggestions.</span></label>
+            <label>Effort<select id="choreEffort"><option value="auto">Auto</option><option value="quick">Quick</option><option value="medium">Medium</option><option value="bigger">Bigger</option></select><span class="field-help">Used for cleaning suggestions.</span></label>
           </div>
 
+          <div class="form-grid two-col upkeep-tracking-fields"><label>Tracking<select id="upkeepTracking"><option value="auto">Automatic (daily habits optional)</option><option value="tracked">Include in suggestions</option><option value="optional">Optional habit — log when I want</option></select></label><label class="upkeep-check"><input type="checkbox" id="upkeepActive" checked> Active routine</label></div>
           <details class="editor-details behavior-details" id="behaviorDetails">
             <summary><span><strong>Flexibility &amp; behavior</strong><small id="behaviorSummary">Default grace · flexible target</small></span></summary>
             <div class="form-grid two-col details-fields">
               <label>Grace override<input id="choreGrace" type="number" min="0" max="30" placeholder="Use default" /><span class="field-help">Leave blank to use the default for this importance level.</span></label>
-              <label id="scheduleBehaviorField">After completion<select id="scheduleBehavior"><option value="completion">Restart from completion</option><option value="fixed">Keep original rhythm</option><option value="ask">Ask when completed</option></select><span class="field-help" id="scheduleBehaviorHelp">Choose whether the interval restarts when you complete it.</span></label>
+              <label id="scheduleBehaviorField">After completion<select id="scheduleBehavior"><option value="completion">Restart from completion</option><option value="fixed">Keep original rhythm</option></select><span class="field-help" id="scheduleBehaviorHelp">Choose whether the interval restarts when you complete it.</span></label>
               <label class="span-two">Date meaning<select id="choreDateMeaning"><option value="target">Target day — flexible</option><option value="fixed">Fixed / calendar-dependent</option></select><span class="field-help">Use Fixed only when the actual calendar date matters. Otherwise a target is allowed to move without becoming a failed rule.</span></label>
             </div>
           </details>
@@ -380,38 +200,26 @@
         </details>
 
         <details class="chore-editor-section editor-details advanced-schedule" id="advancedScheduleDetails">
-          <summary><span><strong>Schedule repair</strong><small>Only if the routine is out of sync</small></span></summary>
-          <p class="field-help advanced-explainer">For ordinary changes of plans, move the occurrence in Planner instead.</p>
+          <summary><span><strong>Timing &amp; starting history</strong><small>Optional date adjustments</small></span></summary>
+          <p class="field-help advanced-explainer">Logging a completion updates the suggested date. You can also adjust an initial target here.</p>
           <div class="form-grid two-col details-fields">
-            <label>Next target / due <span class="optional">one-cycle override</span><span class="date-with-action"><input id="nextDueDate" type="date" required /><button type="button" class="mini-link" id="clearNextDueBtn">Use schedule</button></span></label>
+            <label>Next suggested date <span class="optional">one-cycle override</span><span class="date-with-action"><input id="nextDueDate" type="date" required /><button type="button" class="mini-link" id="clearNextDueBtn">Use schedule</button></span></label>
             <label>Starting history <span class="optional">last completed before using the app</span><input id="lastCompleted" type="date" /></label>
           </div>
         </details>
       </div>
 
-      <div class="modal-actions chore-modal-actions"><button class="text-btn" value="cancel">Cancel</button><button class="primary-btn" id="saveChoreBtn" value="default">Save chore</button></div>
+      <div class="modal-actions chore-modal-actions"><button type="button" class="text-btn danger hidden" id="deleteUpkeepChore">Delete</button><button class="text-btn" value="cancel" formnovalidate>Cancel</button><button class="primary-btn" id="saveChoreBtn" value="default">Save chore</button></div>
     </form>
   </dialog>
 
-  <dialog id="batchEditDialog" class="modal small-modal">
-    <form method="dialog" id="batchEditForm">
-      <div class="modal-head"><div><p class="section-kicker">BATCH EDIT</p><h2>Edit selected chores</h2><p class="modal-copy" id="batchEditSummary">Apply only the fields you choose.</p></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div>
-      <div class="form-grid">
-        <label>Category<select id="batchCategory"><option value="">No change</option></select></label>
-        <label>Importance<select id="batchImportance"><option value="">No change</option><option value="essential">Essential</option><option value="regular">Regular</option><option value="low">Low stakes</option></select></label>
-        <label>Effort<select id="batchEffort"><option value="">No change</option><option value="auto">Auto</option><option value="quick">Quick</option><option value="medium">Medium</option><option value="bigger">Bigger</option></select></label>
-        <label>Tags action<select id="batchTagMode"><option value="none">No change</option><option value="add">Add tags</option><option value="replace">Replace all tags</option><option value="remove">Remove tags</option><option value="clear">Clear all tags</option></select></label>
-        <label id="batchTagsLabel">Tags <span class="optional">comma separated</span><input id="batchTags" maxlength="160" placeholder="e.g. quick, office" /></label>
-      </div>
-      <div class="modal-actions"><button class="text-btn" value="cancel">Cancel</button><button class="primary-btn" id="applyBatchEditBtn" value="default">Apply changes</button></div>
-    </form>
-  </dialog>
+  
 
   <dialog id="completeDialog" class="modal small-modal">
     <form method="dialog" id="completeForm">
-      <div class="modal-head"><div><p class="section-kicker" id="completeKicker">MARK COMPLETE</p><h2 id="completeTaskName">Chore</h2></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div>
+      <div class="modal-head"><div><p class="section-kicker" id="completeKicker">MARK COMPLETE</p><h2 id="completeTaskName">Chore</h2></div><button class="icon-btn" value="cancel" formnovalidate aria-label="Close">×</button></div>
       <input type="hidden" id="completeInstanceId" />
-      <p class="modal-copy hidden" id="completeEditHelp">Correct the day this chore was actually done. The planner will update to match the correction.</p>
+      <p class="modal-copy hidden" id="completeEditHelp">Correct the day this chore was actually done. The upkeep tracker will update to match the correction.</p>
       <div class="completion-date-tools">
         <button type="button" class="text-btn completion-date-toggle" id="toggleCompletionDateBtn">Choose a different date</button>
         <label id="completedDateLabel" class="hidden">Completed on<input type="date" id="completedDate" /></label>
@@ -421,85 +229,23 @@
         <label class="radio-row"><input type="radio" name="scheduleChoice" value="completion" checked /> Yes — next due from when it was done</label>
         <label class="radio-row"><input type="radio" name="scheduleChoice" value="fixed" /> No — keep original rhythm</label>
       </div>
-      <div class="modal-actions"><button class="text-btn" value="cancel">Cancel</button><button class="primary-btn" id="confirmCompleteBtn" value="default">Done today ✓</button></div>
+      <div class="modal-actions"><button class="text-btn" value="cancel" formnovalidate>Cancel</button><button class="primary-btn" id="confirmCompleteBtn" value="default">Done today ✓</button></div>
     </form>
   </dialog>
 
-  <dialog id="capacityDialog" class="modal capacity-modal">
-    <form method="dialog" id="capacityForm">
-      <div class="modal-head"><div><p class="section-kicker">RESET TODAY</p><h2>What kind of day is this?</h2></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div>
-      <p class="modal-copy capacity-copy">A missed target does not mean you failed the routine — and it does not mean you have to wait for the next target. Pick the amount of capacity you actually have today.</p>
-      <div class="capacity-levels" id="capacityLevels">
-        <button type="button" class="capacity-level active" data-capacity="bare">
-          <span class="capacity-icon">🪫</span><span><strong>Bare minimum</strong><small>Protect the essentials, favor a small win, and let more go.</small></span>
-        </button>
-        <button type="button" class="capacity-level" data-capacity="light">
-          <span class="capacity-icon">🌙</span><span><strong>Light day</strong><small>Keep a few meaningful things and spread the rest out.</small></span>
-        </button>
-        <button type="button" class="capacity-level" data-capacity="catchup">
-          <span class="capacity-icon">🙂</span><span><strong>Help me catch up</strong><small>Redistribute the backlog without cutting much.</small></span>
-        </button>
-      </div>
-      <div class="capacity-rule-note"><strong>Essential chores are never suggested for skipping.</strong> You can still choose “Skip this cycle” yourself if real life calls for it.</div>
-      <div id="capacityPlanSummary" class="capacity-summary"></div>
-      <div id="capacityPlanList" class="capacity-plan-list"></div>
-      <div class="modal-actions"><button class="text-btn" value="cancel">Never mind</button><button class="primary-btn" id="applyCapacityPlanBtn" value="default">Apply recovery plan</button></div>
-    </form>
-  </dialog>
+  
 
-  <dialog id="energyDialog" class="modal energy-modal">
-    <form method="dialog">
-      <div class="modal-head"><div><p class="section-kicker">OPTIONAL MODE</p><h2>Want one more thing?</h2></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div>
-      <p class="modal-copy">Useful catch-up comes first, then upcoming chores. A skipped cycle disappears from suggestions once a later completion or newer active cycle makes it irrelevant.</p>
-      <div class="energy-filters" id="energyFilters">
-        <button type="button" class="chip active" data-energy="soon">Best next</button>
-        <button type="button" class="chip" data-energy="catchup">Catch up</button>
-        <button type="button" class="chip" data-energy="quick">Quick win</button>
-        <button type="button" class="chip" data-energy="deep">Deep clean</button>
-        <button type="button" class="chip" data-energy="future">Help future me</button>
-      </div>
-      <div id="energySuggestions" class="task-list"></div>
-      <div class="modal-actions"><button class="secondary-btn" value="cancel">I’m done for today</button></div>
-    </form>
-  </dialog>
+  
 
-  <dialog id="oneOffDialog" class="modal small-modal">
-    <form method="dialog" id="oneOffForm">
-      <div class="modal-head"><div><p class="section-kicker">ONE-OFF</p><h2>Add chore to this week</h2></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div>
-      <div class="form-grid">
-        <label>Chore name<input id="oneOffName" required maxlength="80" placeholder="e.g. Clean out closet" /></label>
-        <label>Date<input id="oneOffDate" type="date" required /></label>
-        <label>Effort<select id="oneOffEffort"><option value="quick">Quick</option><option value="medium" selected>Medium</option><option value="bigger">Bigger</option></select></label>
-        <label>Category<select id="oneOffCategory"></select></label>
-      </div>
-      <div class="modal-actions"><button class="text-btn" value="cancel">Cancel</button><button class="primary-btn" id="saveOneOffBtn" value="default">Add to week</button></div>
-    </form>
-  </dialog>
+  
 
-  <dialog id="moveDialog" class="modal small-modal">
-    <form method="dialog" id="moveForm">
-      <div class="modal-head"><div><p class="section-kicker">PLAN OCCURRENCE</p><h2 id="moveTaskName">Plan chore</h2></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div>
-      <input type="hidden" id="moveInstanceId" />
-      <p class="modal-copy" id="moveDueHint">Routine due date</p>
-      <label>Planned date<input id="moveDate" type="date" required /></label>
-      <label class="pin-plan-row"><input id="pinPlanDate" type="checkbox" /> <span><strong>Pin this date</strong><small>Keep this occurrence on this exact day even if an earlier completion shifts the routine.</small></span></label>
-      <div class="move-extra-actions"><button type="button" class="text-btn danger" id="skipOccurrenceBtn">Skip this cycle</button><span class="move-skip-help" id="moveSkipHelp">Let this cycle go without pretending it was completed.</span></div>
-      <div class="modal-actions"><button class="text-btn" value="cancel">Cancel</button><button class="primary-btn" id="confirmMoveBtn" value="default">Save plan</button></div>
-    </form>
-  </dialog>
+  
 
-  <dialog id="mobileMoreDialog" class="modal small-modal mobile-more-dialog">
-    <div class="mobile-more-wrap">
-      <div class="modal-head"><div><p class="section-kicker">MORE</p><h2>More</h2></div><button class="icon-btn" id="closeMobileMoreBtn" type="button" aria-label="Close">×</button></div>
-      <div class="mobile-more-actions">
-        <button type="button" class="mobile-more-action" data-more-view="history"><span>✓</span><div><strong>History</strong><small>See what was completed or skipped.</small></div></button>
-        <button type="button" class="mobile-more-action" data-more-view="settings"><span>⚙️</span><div><strong>Settings</strong><small>Grace windows, backups, and reset.</small></div></button>
-      </div>
-    </div>
-  </dialog>
+  
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <dialog id="otherLogDialog" class="modal small-modal"><form method="dialog" id="otherLogForm"><div class="modal-head"><h2>Log something else</h2><button type="button" class="icon-btn" id="closeOtherLog" aria-label="Close">×</button></div><div class="form-grid"><label>What did you do?<input id="otherLogName" required maxlength="80"></label><label>Category<select id="otherLogCategory"></select></label><label>Completed on<input type="date" id="otherLogDate" required></label></div><div class="modal-actions"><button class="text-btn" value="cancel" formnovalidate>Cancel</button><button class="primary-btn" id="saveOtherLog" value="default">Log accomplishment</button></div></form></dialog>
   <script src="app.js"></script>
 </body>
 </html>

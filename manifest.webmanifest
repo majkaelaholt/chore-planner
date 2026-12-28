@@ -1,7 +1,7 @@
 {
-  "name": "Household Chore Planner",
+  "name": "Household Home Upkeep",
   "short_name": "Household",
-  "description": "A calm household chore planner that tells you when you're done for today.",
+  "description": "Track home upkeep at your own pace.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#f5f1eb",

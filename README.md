@@ -1,6 +1,18 @@
-# Household — calm chore planner
+# Household — Home Upkeep
 
-A desktop + iPhone-friendly PWA for recurring household chores. The main goal is not to maximize productivity; it is to make the stopping point obvious.
+A low-pressure desktop and iPhone PWA that remembers when chores were done and offers flexible timing guidance. Open it when you want to clean or log something, not to meet a daily quota.
+
+## v2.0
+- Home shows recent accomplishments, routines within their usual rhythm, and a few optional ideas.
+- Chores lists actual last completion, suggested date, frequency and effort; search, filter, sort, edit, pause or log a routine on any past date.
+- Everyday habits (one-day intervals) default to optional tracking. They never appear in regular suggestions unless explicitly included.
+- I want to clean suggests tasks within selected hands-on time and energy, without automatically scheduling anything.
+- Accomplishments supports 7/14/30-day and all-time views, date corrections, custom accomplishments and undo for newly created logs. Old skipped records remain archived.
+- No Today checklist, calendar, backlog, auto-generated plan, or daily quota. Sunday trash and specific calendar recurrences remain calendar-based.
+- Existing storage key, backup format and Supabase sync remain compatible; full history stays intact. Old planned occurrences are ignored, not deleted. No import is necessary when updating the same hosted app. Back up first, upload all changed files, then refresh every device before logging. Do not use an older app version concurrently.
+- PWA cache bumped to `household-v2-0`.
+
+The following entries describe historical releases, not current workflows.
 
 ## v1.38
 - Today shows compact checklists rather than large cards. Daily Essentials are grouped with live completion progress, expanded by default for easy checking; collapse them any time.
